@@ -32,7 +32,7 @@ function routerConnectorMeta(req, router) {
   const brand = splitDnsBrand(brandRaw);
   const mtDns = String(router?.mt_dns || '').trim() || 'hotspot.local';
 
-  const origin = String(req.origin || 'http://192.168.45.252:3000').replace(/\/+$/, '');
+  const origin = String(req.origin || 'http://192.168.45.252:8000').replace(/\/+$/, '');
   const qsRouter = slug ? `r=${encodeURIComponent(slug)}` : rid > 0 ? `router=${rid}` : '';
   const apiBase = `${origin}/shop/api.php${qsRouter ? `?${qsRouter}` : ''}`;
   const portalUrl = `${origin}/Tagihan/index.php${qsRouter ? `?${qsRouter}` : ''}`;

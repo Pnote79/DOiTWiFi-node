@@ -1,6 +1,6 @@
 {
-  "version": "2.4.2",
+  "version": "2.4.3",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Fix seller deposit request (agenda_tickets schema), dual-channel Telegram inline ACC + Admin Dashboard live toast/widget ACC with atomic anti-double-ACC sync, Traktir Coffee handled via info.kwhotspot.online"
+  "changelog": "Switch default HTTP server & MikroTik container/NAT/connector port from 3000 to 8000"
 }

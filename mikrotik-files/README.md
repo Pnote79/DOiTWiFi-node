@@ -13,6 +13,6 @@ Buka panel **Pengaturan Umum** (`/simple/admin/settings`) atau **Router & Admin*
    - Upload `login.html` (bersama `md5.js` jika memakai login CHAP) ke folder `hotspot/` pada MikroTik Files.
    - Tambahkan IP/Domain server DOiTWiFi-node di **IP → Hotspot → Walled Garden IP List** agar paket & QRIS dapat diakses sebelum login.
 2. **Web Proxy Isolir (`error.html`)**:
-   - Edit URL redirect `http://<IP-SERVER>:3000/Tagihan/index.php` di `mikrotik-files/error.html`.
+   - Edit URL redirect `http://<IP-SERVER>:8000/Tagihan/index.php` di `mikrotik-files/error.html`.
    - Upload `error.html` ke folder `webproxy/` pada MikroTik Files.
    - Pastikan ukuran file tetap `< 3 KB` dan tidak mengandung karakter `$`.

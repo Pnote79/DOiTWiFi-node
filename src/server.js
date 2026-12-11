@@ -26,7 +26,7 @@ const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector')
 const { registerSellerRoutes } = require('./modules/seller');
 const { registerBotRoutes, startBotPolling, stopBotPolling } = require('./modules/bot');
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
 
 // Initialize SQLite databases (app.sqlite & order.sqlite)

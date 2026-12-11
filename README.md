@@ -24,7 +24,7 @@ Konversi ringan & hemat memori dari `DOiTWIFi` (PHP) ke **Node.js 22 Alpine** me
 ## Environment Variables
 | Variabel | Default | Keterangan |
 |---|---|---|
-| `PORT` | `3000` | Port HTTP server |
+| `PORT` | `8000` | Port HTTP server |
 | `TZ` | `Asia/Jakarta` | Zona waktu WIB |
 | `STORAGE_DIR` | `/app/storage` | Lokasi `app.sqlite` & `order.sqlite` |
 | `ENABLE_BOT` | `true` | Aktifkan loop polling saat mode bot = `polling` |
