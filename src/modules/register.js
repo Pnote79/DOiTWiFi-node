@@ -1,0 +1,373 @@
+'use strict';
+
+/**
+ * Daftar Layanan DOiTWiFi (/simple/register) — Port of simple/register.php
+ * Supports QRIS coffee activation via central verify_url, creates router + admin tenant,
+ * sends Telegram notification, sets persistent auto-login, and redirects to Settings.
+ */
+
+const os = require('node:os');
+const crypto = require('node:crypto');
+const store = require('../lib/db');
+const { tgSendMessage } = require('../lib/telegram');
+const {
+  e,
+  formatNumber,
+  nowDateTime,
+  splitDnsBrand,
+  hashPassword,
+  normalizeWa62,
+  makeSlug,
+} = require('../lib/utils');
+
+const COFFEE_VERIFY_URL = process.env.COFFEE_VERIFY_URL || 'https://info.kwhotspot.online/shop/coffee_check.php';
+const COFFEE_MERCHANT = process.env.COFFEE_MERCHANT || 'KWHotspot';
+
+async function fetchJson(url, timeoutMs = 12000) {
+  const resp = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': 'DOiTWiFi-Register/2.4-node' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await resp.text();
+  try {
+    return { ok: true, code: resp.status, json: JSON.parse(text) };
+  } catch {
+    return { ok: false, code: resp.status, error: `Respons server pusat HTTP ${resp.status}` };
+  }
+}
+
+async function createCoffeeOrder(req, draft) {
+  const params = new URLSearchParams({
+    action: 'create',
+    domain: req.headers.host || 'localhost',
+    url: `${req.origin}/simple/register`,
+    srv_type: `Daftar DOiTWiFi: ${draft.brand || 'WiFi'} (@${draft.username || '-'})`,
+    os: `${os.platform()} / Node ${process.version}`,
+    php: `Node ${process.version}`,
+    server: `WA ${draft.wa || '-'}`,
+    hostname: os.hostname() || 'doitwifi-node',
+    app_ver: 'Daftar Layanan',
+  });
+  const sep = COFFEE_VERIFY_URL.includes('?') ? '&' : '?';
+  const res = await fetchJson(`${COFFEE_VERIFY_URL}${sep}${params.toString()}`, 12000);
+  if (!res.ok || !res.json || !res.json.ok) {
+    throw new Error(res.json?.message || res.error || 'Gagal membuat QRIS aktivasi dari server pusat.');
+  }
+  const j = res.json;
+  const token = String(j.token || '').trim();
+  const amount = Number(j.amount || 0);
+  const qrString = String(j.qr_string || '').trim();
+  const qrImage =
+    String(j.qr_image || '').trim() ||
+    (qrString ? `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=10&data=${encodeURIComponent(qrString)}` : '');
+
+  if (!token || amount <= 0 || (!qrString && !qrImage)) {
+    throw new Error('Data QRIS dari server aktivasi tidak lengkap.');
+  }
+  return {
+    token,
+    amount,
+    qr_string: qrString,
+    qr_image: qrImage,
+    merchant: String(j.merchant || COFFEE_MERCHANT),
+    expires_at: Number(j.expires_at || Math.floor(Date.now() / 1000) + 1800),
+    paid: false,
+  };
+}
+
+function finalizeRegistration(req, draft, coffee) {
+  const db = store.app();
+  const username = String(draft.username || '').trim();
+  const brandRaw = String(draft.brand || '').trim();
+  const brandPlain = brandRaw.replace(/@/g, '').trim() || username;
+  if (!username || !draft.password_hash) throw new Error('Sesi pendaftaran tidak lengkap.');
+  if (store.findUserByUsername(username)) throw new Error(`Username "${username}" sudah terdaftar.`);
+
+  let slug = makeSlug(brandPlain);
+  if (store.findRouterBySlug(slug)) slug += `-${crypto.randomInt(10, 99)}`;
+  const wa62 = normalizeWa62(draft.wa || '');
+  const tgToken = String(draft.tg_token || '').replace(/^bot/i, '').trim();
+  const tgChatId = String(draft.tg_chat_id || '').trim();
+  const email = String(draft.email || '').trim();
+
+  db.exec('BEGIN IMMEDIATE');
+  let newRouterId = 0;
+  let newUserId = 0;
+  try {
+    const rInfo = db
+      .prepare(
+        `INSERT INTO mikrotik_devices
+         (name, slug, host, port, username, password, hotspot_dns, mt_dns, acs_url, queue_parent, hotspot_profile, wa_admin, qris_static, notes, tg_bot_token, tg_chat_id, admin_email, is_active)
+         VALUES (?, ?, '', 8728, 'admin', '', ?, 'hotspot.local', '', '', '', ?, '', ?, ?, ?, ?, 1)`
+      )
+      .run(
+        brandPlain.slice(0, 80),
+        slug,
+        (brandRaw || brandPlain).slice(0, 80),
+        wa62,
+        `Daftar layanan via QRIS Rp ${formatNumber(coffee.amount)} (${nowDateTime()} WIB)`,
+        tgToken,
+        tgChatId,
+        email
+      );
+    newRouterId = Number(rInfo.lastInsertRowid);
+
+    const uInfo = db
+      .prepare(
+        `INSERT INTO users
+         (username, password_hash, role, phone, email, telegram, chat_id, balance, is_active, router_id, is_superadmin, created_at)
+         VALUES (?, ?, 'admin', ?, ?, ?, ?, 0, 1, ?, 0, ?)`
+      )
+      .run(username, draft.password_hash, draft.wa || '', email, tgChatId, tgChatId, newRouterId, nowDateTime());
+    newUserId = Number(uInfo.lastInsertRowid);
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw err;
+  }
+
+  const newUser = store.findUserById(newUserId);
+  req.regenerateSession();
+  req.setAutoLogin(newUser);
+  delete req.session.reg_draft;
+  delete req.session.reg_coffee;
+
+  const portalUrl = `${req.origin}/Tagihan/index.php?r=${encodeURIComponent(slug)}`;
+  tgSendMessage(
+    `🆕 <b>PENDAFTAR BARU DOiTWiFi</b>\n` +
+      `🏷️ Brand: <b>${e(brandPlain)}</b> (<code>${e(slug)}</code>)\n` +
+      `👤 Username: <code>${e(username)}</code>\n` +
+      `📱 WA: <code>${e(draft.wa || '-')}</code>\n` +
+      `☕ Aktivasi: <b>Rp ${formatNumber(coffee.amount)} (LUNAS)</b>\n` +
+      `🔗 Portal: ${e(portalUrl)}`
+  ).catch(() => {});
+
+  return { router_id: newRouterId, user_id: newUserId, slug, redirect: '/simple/admin/settings?welcome=1' };
+}
+
+async function handleRegister(req, res) {
+  const ajax = String(req.query.ajax || req.body.ajax || '').trim();
+  const csrf = req.ensureCsrf('reg_csrf');
+
+  if (ajax) {
+    try {
+      if (ajax === 'start_payment') {
+        if (req.method !== 'POST') return res.json({ ok: false, message: 'Method POST diperlukan.' }, 405);
+        const sentCsrf = String(req.body.csrf || req.headers['x-csrf-token'] || '');
+        if (!req.verifyCsrf(sentCsrf, 'reg_csrf')) {
+          return res.json({ ok: false, message: 'Sesi form kedaluwarsa. Muat ulang halaman.' }, 403);
+        }
+
+        const brand = String(req.body.brand || '').trim();
+        const username = String(req.body.username || '').trim();
+        const password = String(req.body.password || '');
+        const passConf = String(req.body.password_confirm || '');
+        const wa = String(req.body.wa || '').trim();
+        const email = String(req.body.email || '').trim();
+        const tgToken = String(req.body.tg_token || '').trim();
+        const tgChatId = String(req.body.tg_chat_id || '').trim();
+
+        if (!brand || brand.replace(/@/g, '').length < 2) return res.json({ ok: false, message: 'Nama Brand / Wi-Fi minimal 2 karakter.' }, 400);
+        if (!/^[A-Za-z0-9_.-]{3,32}$/.test(username)) return res.json({ ok: false, message: 'Username harus 3–32 karakter (huruf, angka, ., _, -).' }, 400);
+        if (password.length < 6) return res.json({ ok: false, message: 'Password minimal 6 karakter.' }, 400);
+        if (password !== passConf) return res.json({ ok: false, message: 'Konfirmasi password tidak cocok.' }, 400);
+        const waDigits = wa.replace(/\D+/g, '');
+        if (waDigits.length < 9 || waDigits.length > 15) return res.json({ ok: false, message: 'Nomor WhatsApp tidak valid.' }, 400);
+        if (store.findUserByUsername(username)) return res.json({ ok: false, message: `Username "${username}" sudah dipakai.` }, 409);
+
+        const draft = {
+          brand,
+          username,
+          password_hash: hashPassword(password),
+          wa,
+          email,
+          tg_token: tgToken,
+          tg_chat_id: tgChatId,
+        };
+        req.session.reg_draft = draft;
+        const coffee = await createCoffeeOrder(req, draft);
+        req.session.reg_coffee = coffee;
+
+        return res.json({
+          ok: true,
+          amount: coffee.amount,
+          merchant: coffee.merchant,
+          qr_image: coffee.qr_image,
+          qr_string: coffee.qr_string,
+          expires_at: coffee.expires_at,
+        });
+      }
+
+      if (ajax === 'coffee_refresh') {
+        const draft = req.session.reg_draft;
+        if (!draft || !draft.username) return res.json({ ok: false, message: 'Isi formulir pendaftaran terlebih dahulu.' }, 400);
+        const coffee = await createCoffeeOrder(req, draft);
+        req.session.reg_coffee = coffee;
+        return res.json({ ok: true, amount: coffee.amount, merchant: coffee.merchant, qr_image: coffee.qr_image, qr_string: coffee.qr_string, expires_at: coffee.expires_at });
+      }
+
+      if (ajax === 'coffee_status') {
+        const draft = req.session.reg_draft;
+        const coffee = req.session.reg_coffee;
+        if (!draft || !coffee || !coffee.token) return res.json({ ok: false, paid: false, message: 'Sesi pembayaran belum dibuat.' }, 400);
+        const sep = COFFEE_VERIFY_URL.includes('?') ? '&' : '?';
+        const r = await fetchJson(`${COFFEE_VERIFY_URL}${sep}action=status&token=${encodeURIComponent(coffee.token)}`, 10000);
+        if (!r.ok || !r.json) return res.json({ ok: false, paid: false, message: r.error || 'Menunggu server pusat...' });
+        if (r.json.paid === true || String(r.json.status || '').toLowerCase() === 'paid') {
+          const out = finalizeRegistration(req, draft, coffee);
+          return res.json({ ok: true, paid: true, ...out });
+        }
+        return res.json({ ok: true, paid: false, status: r.json.status || 'pending' });
+      }
+
+      return res.json({ ok: false, message: 'Aksi tidak dikenal.' }, 400);
+    } catch (err) {
+      return res.json({ ok: false, message: err.message }, 500);
+    }
+  }
+
+  const router = store.resolveActiveRouter(req);
+  const brand = splitDnsBrand(router.hotspot_dns || router.name || 'DOiT@WiFi');
+  const loginFavicon = store.getSetting('media_favicon', '');
+  const loginLogo = store.getSetting('media_logo', '');
+
+  res.html(`<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daftar Layanan — ${e(brand.brandName)}</title>
+  ${loginFavicon ? `<link rel="icon" href="${e(loginFavicon)}">` : ''}
+  <link rel="stylesheet" href="/assets/backend/css/themes.css">
+  <link rel="stylesheet" href="/assets/backend/css/panel.css">
+  <script src="/assets/backend/js/theme.js"></script>
+  <style>
+    body.login-page { background: var(--th-bg) !important; color: var(--th-text); padding: 24px 14px; }
+    .reg-card { width: 100%; max-width: 500px; background: var(--th-card); border: 1px solid var(--th-border); border-radius: 18px; padding: 24px; box-shadow: var(--th-shadow); }
+    .reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 540px) { .reg-grid { grid-template-columns: 1fr; } }
+    .reg-card .login-input { background: var(--th-card2) !important; border-color: var(--th-border) !important; color: var(--th-text) !important; padding-left: 12px !important; }
+    .reg-card label { color: var(--th-muted); font-size: 12px; font-weight: 700; display: block; margin-bottom: 4px; }
+    .qr-stage { text-align: center; padding: 14px; background: var(--th-card2); border: 1px solid var(--th-border); border-radius: 14px; }
+    .qr-stage img { max-width: 240px; width: 100%; border-radius: 12px; background: #fff; padding: 8px; }
+    .qr-amt { font-size: 24px; font-weight: 900; color: var(--th-accent); margin: 8px 0 4px; }
+  </style>
+</head>
+<body class="login-page">
+  <main class="reg-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <a href="/simple/login" style="font-size:12.5px;font-weight:700;color:var(--th-muted);text-decoration:none;">← Kembali ke Login</a>
+      <div data-theme-mount></div>
+    </div>
+
+    <div class="login-brand" style="margin-bottom:16px;">
+      <div class="logo-badge" aria-hidden="true">
+        ${loginLogo ? `<img src="${e(loginLogo)}" style="width:36px;height:36px;object-fit:contain;border-radius:8px;">` : '☕'}
+      </div>
+      <h1><span style="color:#ff5b36;">${e(brand.dn)}</span><span style="color:#facc15;">${e(brand.ns)}</span></h1>
+      <p style="color:var(--th-muted);">Daftar Layanan Multi-Router &amp; Panel ISP Mandiri</p>
+    </div>
+
+    <div id="regErr" class="login-err" style="display:none;margin-bottom:12px;"></div>
+
+    <form id="regForm">
+      <div class="login-field">
+        <label>Nama Brand Wi-Fi (gunakan @ untuk 2 warna, mis. DOiT@WiFi)</label>
+        <input class="login-input" name="brand" required placeholder="Contoh: Berkah@WiFi">
+      </div>
+      <div class="reg-grid">
+        <div class="login-field">
+          <label>Username Admin</label>
+          <input class="login-input" name="username" required placeholder="min. 3 karakter">
+        </div>
+        <div class="login-field">
+          <label>Nomor WhatsApp</label>
+          <input class="login-input" name="wa" required placeholder="0812xxxxxxxx">
+        </div>
+      </div>
+      <div class="reg-grid">
+        <div class="login-field">
+          <label>Password (min. 6 karakter)</label>
+          <input type="password" class="login-input" name="password" required placeholder="••••••">
+        </div>
+        <div class="login-field">
+          <label>Konfirmasi Password</label>
+          <input type="password" class="login-input" name="password_confirm" required placeholder="••••••">
+        </div>
+      </div>
+      <div class="login-field">
+        <label>Email (opsional)</label>
+        <input type="email" class="login-input" name="email" placeholder="nama@domain.com">
+      </div>
+      <div class="reg-grid">
+        <div class="login-field">
+          <label>Token Bot Telegram (opsional)</label>
+          <input class="login-input" name="tg_token" placeholder="123456:ABC...">
+        </div>
+        <div class="login-field">
+          <label>Chat ID Telegram (opsional)</label>
+          <input class="login-input" name="tg_chat_id" placeholder="Contoh: 123456789">
+        </div>
+      </div>
+      <button type="submit" id="regSubmit" class="btn-login" style="margin-top:8px;">☕ Lanjut Aktivasi QRIS</button>
+    </form>
+
+    <div id="qrStage" class="qr-stage" style="display:none;">
+      <div style="font-size:13px;font-weight:800;margin-bottom:8px;">☕ Scan QRIS Aktivasi Layanan</div>
+      <img id="qrImg" src="" alt="QRIS Aktivasi">
+      <div class="qr-amt" id="qrAmt">Rp 0</div>
+      <div style="font-size:12px;color:var(--th-muted);margin-bottom:10px;">Bayar tepat sesuai nominal unik di atas · Status dicek otomatis</div>
+      <div id="qrStatus" style="font-size:12.5px;font-weight:700;color:var(--th-accent);margin-bottom:12px;">🔄 Menunggu pembayaran...</div>
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <button type="button" class="btn-login" style="width:auto;padding:8px 14px;font-size:12.5px;" onclick="checkNow()">🔄 Cek Status</button>
+        <button type="button" class="login-reset-link" onclick="location.reload()">Ulangi Form</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const REG_CSRF = ${JSON.stringify(csrf)};
+    let pollTmr = null;
+    function showErr(m) { var el = document.getElementById('regErr'); el.textContent = '⚠️ ' + m; el.style.display = m ? 'flex' : 'none'; }
+
+    document.getElementById('regForm').addEventListener('submit', function(ev) {
+      ev.preventDefault();
+      showErr('');
+      var btn = document.getElementById('regSubmit');
+      btn.disabled = true; btn.textContent = 'Membuat QRIS...';
+      var fd = new FormData(this);
+      var obj = { ajax: 'start_payment', csrf: REG_CSRF };
+      fd.forEach((v, k) => obj[k] = v);
+      fetch('/simple/register?ajax=start_payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) })
+        .then(r => r.json()).then(d => {
+          btn.disabled = false; btn.textContent = '☕ Lanjut Aktivasi QRIS';
+          if (!d.ok) return showErr(d.message || 'Gagal memproses pendaftaran.');
+          document.getElementById('regForm').style.display = 'none';
+          document.getElementById('qrStage').style.display = 'block';
+          document.getElementById('qrImg').src = d.qr_image;
+          document.getElementById('qrAmt').textContent = 'Rp ' + Number(d.amount || 0).toLocaleString('id-ID');
+          clearInterval(pollTmr);
+          pollTmr = setInterval(checkNow, 4000);
+        }).catch(() => { btn.disabled = false; btn.textContent = '☕ Lanjut Aktivasi QRIS'; showErr('Koneksi bermasalah.'); });
+    });
+
+    function checkNow() {
+      fetch('/simple/register?ajax=coffee_status', { cache: 'no-store' })
+        .then(r => r.json()).then(d => {
+          if (d && d.paid && d.redirect) {
+            clearInterval(pollTmr);
+            document.getElementById('qrStatus').textContent = '✅ Pembayaran diterima! Mengalihkan ke Pengaturan...';
+            location.href = d.redirect;
+          }
+        }).catch(() => {});
+    }
+  </script>
+</body>
+</html>`);
+}
+
+function registerServiceRoutes(router) {
+  router.all('/simple/register', handleRegister);
+}
+
+module.exports = { registerServiceRoutes };

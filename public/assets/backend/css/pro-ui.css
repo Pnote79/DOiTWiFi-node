@@ -1,0 +1,228 @@
+/**
+ * pro-ui.css — Clean, simple & Pro layout utilities strictly bound to PHP's themes.css tokens
+ * Supports all 5 global PHP themes: light, dark, ocean, emerald, royal.
+ */
+
+body {
+  background-color: var(--th-bg);
+  color: var(--th-text);
+}
+
+.pro-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 22px;
+  background: var(--th-head);
+  border-bottom: 1px solid var(--th-border);
+  box-shadow: var(--th-shadow);
+}
+.pro-topbar h2,
+.pro-topbar h4 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--th-text);
+  letter-spacing: -0.01em;
+}
+.pro-topbar .pro-sub {
+  font-size: 12px;
+  color: var(--th-muted);
+  margin-top: 2px;
+}
+.pro-topbar .pro-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pro-wrap {
+  padding: 18px 22px 28px;
+}
+
+/* KPI Grid matching PHP home.php aesthetic */
+.pro-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.pro-kpi {
+  background: var(--th-card);
+  border: 1px solid var(--th-border);
+  border-radius: 14px;
+  padding: 15px 17px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--th-shadow);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.pro-kpi:hover {
+  transform: translateY(-2px);
+  border-color: var(--th-accent);
+}
+.pro-kpi::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--kpi-accent, var(--th-accent));
+}
+.pro-kpi.accent-green { --kpi-accent: #10b981; }
+.pro-kpi.accent-blue { --kpi-accent: var(--th-accent); }
+.pro-kpi.accent-amber { --kpi-accent: #f59e0b; }
+.pro-kpi.accent-red { --kpi-accent: #ef4444; }
+.pro-kpi.accent-violet { --kpi-accent: #8b5cf6; }
+
+.pro-kpi-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--th-muted);
+}
+.pro-kpi-val {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--th-text);
+  margin: 4px 0 2px;
+  line-height: 1.2;
+}
+.pro-kpi-sub {
+  font-size: 12px;
+  color: var(--th-muted);
+}
+
+/* Cards aligned with PHP panels & 5 themes */
+#main-content .card {
+  background: var(--th-card);
+  border: 1px solid var(--th-border);
+  border-radius: 14px;
+  box-shadow: var(--th-shadow);
+  color: var(--th-text);
+  overflow: hidden;
+}
+#main-content .card-header {
+  background: var(--th-head);
+  border-bottom: 1px solid var(--th-border);
+  padding: 12px 16px;
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--th-text);
+}
+#main-content .card-body {
+  padding: 16px;
+}
+
+/* Tables aligned with 5 PHP themes */
+#main-content .table {
+  color: var(--th-text);
+  font-size: 13px;
+  margin-bottom: 0;
+}
+#main-content .table thead th {
+  background: var(--th-head);
+  color: var(--th-muted);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-top: 0;
+  border-bottom: 1px solid var(--th-border);
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+#main-content .table tbody td {
+  border-top: 1px solid var(--th-border);
+  padding: 10px 12px;
+  vertical-align: middle;
+}
+#main-content .table-hover tbody tr:hover {
+  background: var(--th-card2);
+  color: var(--th-text);
+}
+#main-content code {
+  background: var(--th-card2);
+  color: var(--th-accent2, var(--th-accent));
+  border: 1px solid var(--th-border);
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Forms & Inputs strictly using themes.css tokens */
+#main-content .form-control,
+#main-content .custom-select {
+  background: var(--input-bg, var(--th-card2));
+  border: 1px solid var(--th-border);
+  color: var(--th-text);
+  border-radius: 9px;
+}
+#main-content .form-control:focus {
+  background: var(--input-bg, var(--th-card2));
+  color: var(--th-text);
+  border-color: var(--th-accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+#main-content label.small {
+  font-weight: 700;
+  color: var(--th-muted);
+  margin-bottom: 4px;
+}
+
+/* Buttons & Badges */
+#main-content .btn {
+  border-radius: 9px;
+  font-weight: 600;
+}
+#main-content .btn-primary {
+  background-color: var(--th-accent);
+  border-color: var(--th-accent);
+}
+#main-content .btn-primary:hover {
+  filter: brightness(1.08);
+}
+#main-content .btn-xs {
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+}
+#main-content .badge {
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.pro-search {
+  border-radius: 999px !important;
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  min-width: 210px;
+}
+
+/* Mobile safe area matching themes.css & sidebar toggle */
+@media (max-width: 991.98px) {
+  .pro-topbar {
+    padding: 12px 14px 12px 54px;
+  }
+  .pro-wrap {
+    padding: 14px;
+  }
+  .pro-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pro-kpi-val {
+    font-size: 1.2rem;
+  }
+}

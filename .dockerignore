@@ -1,0 +1,7 @@
+.git
+node_modules
+storage/*.sqlite
+storage/*.sqlite-wal
+storage/*.sqlite-shm
+*.log
+*.tar

@@ -1,0 +1,21 @@
+.about-card {
+    background: var(--th-card, #161b22);
+    border: 1px solid var(--th-border, #30363d);
+    border-radius: 14px;
+    color: var(--th-text, #c9d1d9);
+    box-shadow: var(--th-shadow, 0 8px 24px rgba(0, 0, 0, 0.2));
+}
+.badge-dev { font-size: 14px; font-weight: 500; border-radius: 6px; }
+.section-title { color: var(--th-accent, #58a6ff); font-weight: 700; margin-bottom: 15px; }
+.qr-box {
+    background: #ffffff;
+    padding: 10px;
+    border-radius: 10px;
+    display: inline-block;
+    transition: transform 0.3s;
+    border: 3px solid #1abc9c;
+}
+.qr-box:hover { transform: scale(1.05); }
+.tech-list li { margin-bottom: 8px; color: var(--th-muted, #8b949e); }
+.tech-list i { color: #1abc9c; width: 20px; }
+hr { border-top: 1px solid var(--th-border, #30363d); }

@@ -1,0 +1,342 @@
+/* ==========================================================================
+ * payment-qris.css — Style Penerjemah / Konverter QRIS (Gambar <-> String)
+ * ========================================================================== */
+
+.qris-wrap {
+    max-width: 1180px;
+}
+
+.qris-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 16px 20px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(37, 99, 235, .12), rgba(124, 58, 237, .12));
+    border: 1px solid rgba(59, 130, 246, .28);
+}
+.qris-banner h2 {
+    margin: 0 0 4px;
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--py-text);
+}
+.qris-banner p {
+    margin: 0;
+    font-size: .82rem;
+    color: var(--py-muted);
+    max-width: 760px;
+}
+
+.btn-qris-ghost {
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--py-border);
+    background: var(--py-card);
+    color: var(--py-text);
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all .18s;
+}
+.btn-qris-ghost:hover {
+    border-color: #2563eb;
+    color: #2563eb;
+}
+
+.qris-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+@media (max-width: 960px) {
+    .qris-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.qris-card {
+    overflow: hidden;
+}
+
+.qris-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: .71rem;
+    font-weight: 700;
+    background: rgba(37, 99, 235, .14);
+    color: #3b82f6;
+}
+.qris-badge-pill.purple {
+    background: rgba(124, 58, 237, .14);
+    color: #8b5cf6;
+}
+
+/* DROPZONE */
+.qris-dropzone {
+    position: relative;
+    border: 2px dashed var(--py-border);
+    border-radius: 14px;
+    background: var(--py-soft);
+    min-height: 205px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+    cursor: pointer;
+    transition: all .18s ease;
+    text-align: center;
+    outline: none;
+}
+.qris-dropzone:hover,
+.qris-dropzone:focus-visible,
+.qris-dropzone.dragover {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, .07);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .14);
+}
+
+.dz-icon {
+    font-size: 2.3rem;
+    line-height: 1;
+    margin-bottom: 8px;
+}
+.dz-title {
+    font-size: .92rem;
+    font-weight: 800;
+    color: var(--py-text);
+    margin-bottom: 4px;
+}
+.dz-sub {
+    font-size: .78rem;
+    color: var(--py-muted);
+}
+
+.dz-preview {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+.dz-preview[hidden] {
+    display: none;
+}
+.dz-preview img {
+    max-width: 100%;
+    max-height: 230px;
+    border-radius: 10px;
+    border: 1px solid var(--py-border);
+    background: #ffffff;
+    object-fit: contain;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .12);
+}
+.dz-preview-bar {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: var(--py-card);
+    border: 1px solid var(--py-border);
+}
+.dz-filename {
+    font-size: .76rem;
+    font-weight: 600;
+    color: var(--py-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qris-status {
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: .8rem;
+    font-weight: 700;
+}
+.qris-status.ok {
+    background: rgba(22, 163, 74, .12);
+    border: 1px solid rgba(22, 163, 74, .32);
+    color: #16a34a;
+}
+.qris-status.err {
+    background: rgba(239, 68, 68, .12);
+    border: 1px solid rgba(239, 68, 68, .32);
+    color: #ef4444;
+}
+.qris-status.warn {
+    background: rgba(245, 158, 11, .12);
+    border: 1px solid rgba(245, 158, 11, .32);
+    color: #d97706;
+}
+
+.qris-lbl-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+.qris-char-cnt {
+    font-size: .72rem;
+    font-weight: 700;
+    color: var(--py-muted);
+}
+.qris-link-btn {
+    border: none;
+    background: transparent;
+    color: #3b82f6;
+    font-size: .75rem;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 0;
+}
+.qris-link-btn:hover {
+    text-decoration: underline;
+}
+
+.qris-textarea {
+    font-family: 'JetBrains Mono', Consolas, monospace;
+    font-size: .76rem !important;
+    line-height: 1.45;
+    resize: vertical;
+    word-break: break-all;
+}
+
+.qris-opts-row {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 12px;
+    margin-top: 10px;
+}
+@media (max-width: 560px) {
+    .qris-opts-row {
+        grid-template-columns: 1fr;
+    }
+}
+.qris-size-sel {
+    padding: 6px 10px !important;
+    font-size: .78rem !important;
+}
+
+/* METADATA CHIP GRID */
+.qris-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0 12px;
+}
+.qris-meta-item {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--py-soft);
+    border: 1px solid var(--py-border);
+}
+.qris-meta-k {
+    display: block;
+    font-size: .68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    color: var(--py-muted);
+}
+.qris-meta-v {
+    display: block;
+    font-size: .8rem;
+    font-weight: 700;
+    color: var(--py-text);
+    word-break: break-word;
+    margin-top: 2px;
+}
+.qris-meta-v.ok  { color: #16a34a; }
+.qris-meta-v.err { color: #ef4444; }
+
+/* OUTPUT QR BOX */
+.qris-output-box {
+    position: relative;
+    margin: 12px 0;
+    padding: 18px;
+    min-height: 260px;
+    border-radius: 14px;
+    background: var(--py-soft);
+    border: 1px solid var(--py-border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.qris-empty-qr {
+    text-align: center;
+    color: var(--py-muted);
+    font-size: .82rem;
+    max-width: 280px;
+}
+.qris-empty-qr div {
+    font-size: 2.2rem;
+    margin-bottom: 6px;
+}
+#qrOutputCanvas {
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
+}
+
+/* ACTION BUTTONS */
+.qris-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+.btn-qris {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    font-size: .8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all .18s;
+}
+.btn-qris:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+    transform: none !important;
+}
+.btn-qris.primary {
+    background: linear-gradient(135deg, #2563eb, #0ea5e9);
+    color: #ffffff;
+}
+.btn-qris.primary:not(:disabled):hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, .3);
+}
+.btn-qris.secondary {
+    background: var(--py-soft);
+    border-color: var(--py-border);
+    color: var(--py-text);
+}
+.btn-qris.secondary:not(:disabled):hover {
+    border-color: #2563eb;
+    color: #2563eb;
+}
+.btn-qris.success {
+    background: linear-gradient(135deg, #16a34a, #10b981);
+    color: #ffffff;
+}
+.btn-qris.success:not(:disabled):hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(22, 163, 74, .3);
+}

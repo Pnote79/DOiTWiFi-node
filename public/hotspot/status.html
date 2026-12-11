@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="theme-color" content="#004E7D">
+	<title>Status Hotspot - {{BRAND_PLAIN}}</title>
+$(if refresh-timeout)
+	<meta http-equiv="refresh" content="$(refresh-timeout-secs)">
+$(endif)
+	<link rel="shortcut icon" type="image/png" href="favicon.png"/>
+	<link rel="stylesheet" href="css/style.css">
+<script language="JavaScript">
+$(if advert-pending == 'yes')
+    var popup = '';
+    function focusAdvert() {
+	if (window.focus) popup.focus();
+    }
+    function openAdvert() {
+	popup = open('$(link-advert)', 'hotspot_advert', '');
+	setTimeout("focusAdvert()", 1000);
+    }
+$(endif)
+    function openLogout() {
+	if (window.name != 'hotspot_status') return true;
+        open('$(link-logout)', 'hotspot_logout', 'toolbar=0,location=0,directories=0,status=0,menubars=0,resizable=1,width=280,height=250');
+	window.close();
+	return false;
+    }
+</script>
+</head>
+<body $(if advert-pending == 'yes') onLoad="openAdvert()" $(endif)>
+<div class="container">
+	<header class="main-header">
+		<div class="top-border"></div>
+	</header>
+	<main>
+$(if login-by == 'trial')
+<div style="margin:10px auto 0px; text-align: center;color:#fff;font-size:12px;"><h3 id="WelcomeMessage"></h3><img class="circular_image" src="img/user.png" alt="User"/> <h3 style="margin-top: 10px;">Trial User</h3></div>
+$(elif login-by != 'mac')
+<div style="margin:10px auto 0px; text-align: center;color:#fff;font-size:12px;"><h3 id="WelcomeMessage"></h3><img id="ImgUser" class="circular_image" src="img/user.png" alt="User"/> <h3 id="user" style="margin-top: 10px;">$(username)</h3></div>
+$(endif)
+<div class="box" style="margin-bottom:10px;padding-top: 10px;">
+<span style="background:rgba(255,255,255,0.88);border-radius:50px;padding:10px 14px;color:#333;font-size:12px;font-weight:700;">Terhubung &#127758; : <span id="Terhubung">$(uptime)</span></span>
+</div>
+<table class="table no-border">
+    <tbody>
+        <tr>
+            <td style="padding-bottom: 0px;">
+                <p style="font-size:12px;margin-bottom:0px;color:#fff">&#8650; Download</p>
+            </td>
+            <td style="padding-bottom: 0px;">
+                <p style="font-size:12px;margin-bottom:0px;color:#fff">&#8648; Upload</p>
+            </td>
+        </tr>
+        <tr>
+            <td style="padding-top: 0px;">
+                <p style="font-size:18px;margin:0;color:#fff">$(bytes-out-nice)</p>
+            </td>
+            <td style="padding-top: 0px;">
+                <p style="font-size:18px;margin:0;color:#fff">$(bytes-in-nice)</p>
+            </td>
+        </tr>
+    </tbody>
+</table>
+<table class="table2">
+	<tr><td style="padding-left: 10px;width:20px;">&#128187; </td><td style="width:32%;">IP </td><td style="padding-right: 10px;" align="right">$(ip)</td></tr>
+	<tr><td style="padding-left: 10px;">&#128241; </td><td>MAC </td><td style="padding-right: 10px;" align="right">$(mac)</td></tr>
+$(if remain-bytes-total)
+	<tr><td style="padding-left: 10px;">&#128344; </td><td>Sisa Kuota </td><td style="padding-right: 10px;" align="right">$(remain-bytes-total-nice)</td></tr>
+$(endif)
+$(if blocked == 'yes')
+	<tr><td align="left">Stat</td><td><div style="color: #FF8080">
+<a href="$(link-advert)" target="hotspot_advert">advertisement</a> required</div></td><td></td></tr>
+$(elif refresh-timeout)
+	<tr><td style="padding-left: 10px;">&#8635; </td><td>Refresh </td><td style="padding-right: 10px;" align="right">$(refresh-timeout)</td></tr>
+$(endif)
+$(if session-time-left)
+	<tr><td style="padding-left: 10px;">&#128344;</td><td>Sisa Waktu </td><td style="padding-right: 10px;" align="right"><span id="SisaWaktu">$(session-time-left)</span></td></tr>
+	<tr><td style="padding-left: 10px;">&#9203; </td><td>Estimasi Habis </td><td style="padding-right: 10px;" align="right"><span id="ExpEstimate">-</span></td></tr>
+$(else)
+	<tr><td style="padding-left: 10px;">&#9203; </td><td>Masa Aktif </td><td style="padding-right: 10px;" align="right">Unlimited</td></tr>
+$(endif)
+</table>
+<form action="$(link-logout)" name="logout" onSubmit="return openLogout()">
+<input type="hidden" name="erase-cookie" value="on">
+<br />
+$(if login-by-mac != 'yes')
+<p style="color:#fff;font-size:11px; text-align:center;margin:10px auto;">Tombol <b>LOG OFF</b> akan memutus sesi internet di perangkat ini</p>
+<button class="btn btn-full btn-merah" type="submit">&#128683; LOG OFF</button>
+$(endif)
+</form>
+	</main>
+	<footer>
+		<div class="copy">Copyright &copy; <script type="text/javascript">document.write(new Date().getFullYear());</script> <a class="login" href="{{PORTAL_URL}}" id="login">{{BRAND_PLAIN}}</a></div>
+	</footer>
+</div>
+<script type="text/javascript">
+(function () {
+    function formatDur(raw) {
+        if (!raw || raw.indexOf('$(') >= 0) return raw || '-';
+        return raw
+            .replace(/(\d+)w/g, '$1 Minggu ')
+            .replace(/(\d+)d/g, '$1 Hari ')
+            .replace(/(\d+)h/g, '$1 Jam ')
+            .replace(/(\d+)m/g, '$1 Menit ')
+            .replace(/(\d+)s/g, '$1 Detik ')
+            .trim();
+    }
+    function durToSec(raw) {
+        if (!raw || raw.indexOf('$(') >= 0) return 0;
+        var sec = 0, m;
+        if ((m = raw.match(/(\d+)w/))) sec += parseInt(m[1], 10) * 604800;
+        if ((m = raw.match(/(\d+)d/))) sec += parseInt(m[1], 10) * 86400;
+        if ((m = raw.match(/(\d+)h/))) sec += parseInt(m[1], 10) * 3600;
+        if ((m = raw.match(/(\d+)m/))) sec += parseInt(m[1], 10) * 60;
+        if ((m = raw.match(/(\d+)s/))) sec += parseInt(m[1], 10);
+        return sec;
+    }
+
+    var elConn = document.getElementById('Terhubung');
+    if (elConn) elConn.textContent = formatDur('$(uptime)');
+
+    var leftRaw = '$(session-time-left)';
+    var elLeft = document.getElementById('SisaWaktu');
+    if (elLeft) elLeft.textContent = formatDur(leftRaw);
+
+    var elExp = document.getElementById('ExpEstimate');
+    if (elExp) {
+        var leftSec = durToSec(leftRaw);
+        if (leftSec > 0) {
+            var d = new Date(Date.now() + leftSec * 1000);
+            var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+            elExp.textContent = pad(d.getDate()) + '-' + pad(d.getMonth() + 1) + '-' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        } else {
+            elExp.textContent = 'Aktif';
+        }
+    }
+
+    var elMsg = document.getElementById('WelcomeMessage');
+    if (elMsg) {
+        var h = new Date().getHours();
+        elMsg.textContent = (h >= 5 && h <= 11) ? 'Selamat Pagi' : (h >= 12 && h <= 15) ? 'Selamat Siang' : (h >= 16 && h <= 18) ? 'Selamat Sore' : 'Selamat Malam';
+    }
+})();
+</script>
+</body>
+</html>

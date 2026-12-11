@@ -1,0 +1,3194 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📶</text></svg>">
+  <title>Portal Layanan Wi-Fi — KWHotspot</title>
+  {{APP_CONFIG}}
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --text-2: #475569;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --warning: #d97706;
+      --warning-soft: #fffbeb;
+      --success: #16a34a;
+      --success-soft: #f0fdf4;
+      --radius: 20px;
+      --shadow: 0 18px 45px -12px rgba(15, 23, 42, .12), 0 4px 12px rgba(15, 23, 42, .05);
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 10%, rgba(37, 99, 235, .11), transparent 36%),
+        radial-gradient(circle at 88% 90%, rgba(14, 165, 233, .10), transparent 38%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 20px 14px 32px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* ==================== SHELL ==================== */
+    .shell {
+      width: 100%;
+      max-width: 540px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .brand-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    }
+
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 6px 14px rgba(37, 99, 235, .25);
+    }
+
+    .brand-mark svg {
+      width: 21px;
+      height: 21px;
+      fill: #ffffff;
+    }
+
+    .brand-name {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -.3px;
+      line-height: 1.1;
+    }
+    .brand-name .kw { color: #e11d48; }
+    .brand-name .hs { color: var(--primary); }
+
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: var(--surface-soft);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+    }
+    .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .pill.danger  { background: var(--danger-soft);  color: var(--danger);  border-color: #fecaca; }
+    .pill.warning { background: var(--warning-soft); color: var(--warning); border-color: #fde68a; }
+    .pill.success { background: var(--success-soft); color: var(--success); border-color: #bbf7d0; }
+    .pill.primary { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
+
+    .body-pad { padding: 18px 20px 20px; }
+
+    /* ==================== LOADING & MODE TAGIHAN OTOMATIS ==================== */
+    .loading-state { padding: 40px 20px; text-align: center; }
+    .spinner {
+      width: 36px; height: 36px; margin: 0 auto 12px;
+      border: 3px solid #e2e8f0; border-top-color: var(--primary);
+      border-radius: 50%; animation: spin .75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-state p { margin: 0; font-size: 13px; color: var(--muted); }
+
+    .isolir-hero { text-align: center; margin-bottom: 18px; }
+    .status-badge-ico {
+      width: 60px; height: 60px; margin: 0 auto 12px; border-radius: 16px;
+      display: grid; place-items: center; font-size: 28px;
+      background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca;
+    }
+    .status-badge-ico.warning { background: var(--warning-soft); color: var(--warning); border-color: #fde68a; }
+    .status-badge-ico.success { background: var(--success-soft); color: var(--success); border-color: #bbf7d0; }
+    .status-badge-ico.primary { background: var(--primary-soft); color: var(--primary); border-color: #bfdbfe; }
+    .isolir-hero h1 { margin: 0 0 6px; font-size: 20px; font-weight: 800; letter-spacing: -.3px; color: var(--text); }
+    .isolir-hero p { margin: 0; font-size: 13px; color: var(--text-2); line-height: 1.5; }
+
+    .summary-card {
+      background: var(--surface-soft); border: 1px solid var(--border);
+      border-radius: 14px; padding: 14px 16px; margin-bottom: 16px;
+    }
+    .summary-top {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 10px; padding-bottom: 11px; margin-bottom: 10px; border-bottom: 1px dashed #cbd5e1;
+    }
+    .summary-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+    .summary-amount { font-size: 22px; font-weight: 900; color: var(--primary); letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+
+    /* ==================== HERO PROMO ==================== */
+    .promo-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%);
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 14px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* ==================== CUSTOM BANNER CAROUSEL (MEDIA STUDIO) ==================== */
+    .media-carousel {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      margin-bottom: 12px;
+      background: #0f172a;
+      box-shadow: 0 10px 24px -12px rgba(15, 23, 42, .35);
+    }
+    .media-carousel-track {
+      display: flex;
+      transition: transform .35s ease;
+    }
+    .media-slide {
+      min-width: 100%;
+      position: relative;
+      aspect-ratio: 16 / 8;
+      display: block;
+      text-decoration: none;
+      color: #ffffff;
+    }
+    .media-slide img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .media-slide-cap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 22px 14px 10px;
+      background: linear-gradient(to top, rgba(15, 23, 42, .86), rgba(15, 23, 42, 0));
+    }
+    .media-slide-cap strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .media-slide-cap span {
+      display: block;
+      font-size: 11.5px;
+      color: rgba(241, 245, 249, .9);
+      margin-top: 2px;
+    }
+    .media-nav-btn {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 0;
+      background: rgba(15, 23, 42, .55);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      z-index: 2;
+    }
+    .media-nav-btn.prev { left: 8px; }
+    .media-nav-btn.next { right: 8px; }
+    .media-dots {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 7px;
+      display: flex;
+      justify-content: center;
+      gap: 5px;
+      z-index: 2;
+    }
+    .media-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      border: 0;
+      padding: 0;
+      background: rgba(255, 255, 255, .45);
+      cursor: pointer;
+      transition: all .2s;
+    }
+    .media-dot.active {
+      width: 18px;
+      background: #ffffff;
+    }
+    .brand-mark img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      border-radius: 10px;
+      display: block;
+    }
+
+    .promo-banner::after {
+      content: "";
+      position: absolute;
+      width: 170px;
+      height: 170px;
+      right: -40px;
+      top: -50px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, .35), transparent 70%);
+      pointer-events: none;
+    }
+
+    .promo-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .14);
+      border: 1px solid rgba(255, 255, 255, .2);
+      font-size: 11px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .promo-banner h1 {
+      margin: 0 0 5px;
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.25;
+      letter-spacing: -.3px;
+    }
+
+    .promo-banner p {
+      margin: 0;
+      font-size: 12.5px;
+      color: rgba(241, 245, 249, .88);
+      line-height: 1.48;
+    }
+
+    .promo-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 11px;
+    }
+
+    .promo-chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, .32);
+      color: #e0f2fe;
+    }
+
+    /* ==================== SECTION BOXES ==================== */
+    .section-box {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .section-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .section-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .search-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .search-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 13.5px;
+      color: var(--text);
+      outline: none;
+    }
+
+    .search-row input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+    }
+
+    .search-row button {
+      width: auto;
+      padding: 10px 16px;
+      flex-shrink: 0;
+    }
+
+    .search-result {
+      margin-top: 12px;
+      padding: 13px;
+      border-radius: 12px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+
+    .search-result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .search-result-name {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+      font-size: 12.5px;
+    }
+
+    .meta-item span {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .meta-item strong {
+      color: var(--text);
+      font-weight: 700;
+      word-break: break-word;
+    }
+
+    /* ==================== TABS & 2x2 COLORFUL VOUCHER GRID ==================== */
+    .seg-tabs {
+      display: inline-flex;
+      background: #e2e8f0;
+      padding: 3px;
+      border-radius: 10px;
+      gap: 3px;
+    }
+
+    .seg-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 5px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+      white-space: nowrap;
+    }
+
+    .seg-tab.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, .1);
+    }
+
+    .paket-hint {
+      margin: -2px 0 9px;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .paket-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      gap: 9px;
+    }
+
+    .paket-item {
+      --vc-c1: #2563eb;
+      --vc-c2: #0ea5e9;
+      --vc-soft: #eff6ff;
+      --vc-text: #1d4ed8;
+      --vc-border: #bfdbfe;
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      min-width: 0;
+      margin: 0;
+      background: linear-gradient(180deg, var(--vc-soft) 0%, #ffffff 48%);
+      border: 1px solid var(--vc-border);
+      border-radius: 12px;
+      padding: 10px 10px 9px;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color .18s, transform .16s, box-shadow .18s;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 5px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
+    }
+
+    .paket-item::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, var(--vc-c1) 0%, var(--vc-c2) 100%);
+    }
+
+    .paket-item.bulanan {
+      --vc-c1: #059669;
+      --vc-c2: #10b981;
+      --vc-soft: #ecfdf5;
+      --vc-text: #047857;
+      --vc-border: #a7f3d0;
+    }
+
+    .paket-item:hover {
+      border-color: var(--vc-c1);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 18px -8px rgba(15, 23, 42, .18);
+    }
+
+    .paket-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .paket-name {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .paket-tag {
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--vc-border);
+      color: var(--vc-text);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .paket-val {
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .paket-price-row {
+      display: flex;
+      align-items: baseline;
+      gap: 3px;
+      padding-top: 4px;
+      border-top: 1px dashed var(--vc-border);
+    }
+
+    .paket-price {
+      font-size: 14.5px;
+      font-weight: 900;
+      color: var(--vc-text);
+      letter-spacing: -.3px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .paket-unit {
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .paket-cta {
+      display: block;
+      width: 100%;
+      padding: 5px 6px;
+      border-radius: 7px;
+      font-size: 10.5px;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--vc-c1) 0%, var(--vc-c2) 100%);
+      color: #ffffff;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    /* ==================== BUTTONS ==================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 11px;
+      border: 1px solid transparent;
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background .18s, border-color .18s, transform .15s, filter .18s;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn:disabled { opacity: .6; cursor: wait; transform: none; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      color: #ffffff;
+      box-shadow: 0 8px 18px rgba(37, 99, 235, .22);
+    }
+    .btn-primary:hover { filter: brightness(1.05); }
+
+    .btn-outline { background: #ffffff; color: var(--text); border-color: var(--border); }
+    .btn-outline:hover { background: var(--surface-soft); border-color: #cbd5e1; }
+
+    .btn-soft { background: var(--primary-soft); color: var(--primary); border-color: #dbeafe; }
+    .btn-soft:hover { background: #dbeafe; }
+
+    .btn-wa { background: #16a34a; color: #ffffff; }
+    .btn-wa:hover { background: #15803d; }
+
+    .btn-danger-soft { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .btn-danger-soft:hover { background: #fee2e2; }
+
+    .btn-stack { display: grid; gap: 9px; }
+    .btn-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+
+    /* ==================== FOOTER ==================== */
+    .card-footer {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-soft);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .link-btn {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      color: var(--primary);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .link-btn:hover { text-decoration: underline; }
+
+    /* ==================== MODALS ==================== */
+    .modal-overlay {
+      position: fixed;
+      z-index: 5000;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(15, 23, 42, .58);
+      backdrop-filter: blur(4px);
+    }
+    .modal-overlay.show { display: flex; }
+
+    .modal-box {
+      position: relative;
+      width: 100%;
+      max-width: 400px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
+      padding: 22px 18px 18px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, .25);
+      animation: modalIn .18s ease-out;
+    }
+
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(10px) scale(.98); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .modal-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 50%;
+      background: #f1f5f9;
+      color: var(--text-2);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .modal-close:hover { background: #e2e8f0; }
+
+    .modal-box h2 { margin: 0 36px 6px 0; font-size: 17.5px; font-weight: 800; color: var(--text); }
+    .modal-desc { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+    .selected-paket-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 13px;
+      border-radius: 12px;
+      margin-bottom: 13px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+    }
+    .selected-paket-banner.bulanan { background: #ecfdf5; border-color: #a7f3d0; }
+    .selected-paket-banner strong { display: block; font-size: 13.5px; color: var(--text); }
+    .selected-paket-banner span { font-size: 11px; color: var(--muted); }
+    .selected-paket-banner .sp-price { font-size: 15px; font-weight: 900; color: #1d4ed8; white-space: nowrap; }
+    .selected-paket-banner.bulanan .sp-price { color: #047857; }
+
+    .field { margin-bottom: 11px; }
+    .field label { display: block; margin-bottom: 5px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+    .field input, .field textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: inherit;
+      outline: none;
+    }
+    .field textarea { resize: vertical; min-height: 66px; }
+    .field input:focus, .field textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+    }
+
+    .trouble-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 11px; }
+    .trouble-chip {
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #b91c1c;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .trouble-chip:hover { background: #dc2626; color: #ffffff; }
+
+    .qris-amount { text-align: center; font-size: 22px; font-weight: 900; color: var(--primary); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+    #qris-image {
+      width: 100%;
+      max-width: 230px;
+      margin: 10px auto;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      padding: 8px;
+      background: #ffffff;
+    }
+    .qris-status { text-align: center; font-size: 13px; color: var(--text-2); line-height: 1.5; margin: 8px 0 0; }
+
+    /* ==================== ISSUED VOUCHER TICKET (SIMPLE, RAPI, PRO) ==================== */
+    .vc-ticket-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 26px -10px rgba(15, 23, 42, .16);
+      margin-bottom: 14px;
+    }
+
+    .vc-ticket-hd {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #ffffff;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 4px solid #16a34a;
+    }
+
+    .vc-brand { font-size: 16px; font-weight: 900; letter-spacing: .2px; }
+    .vc-brand-sub { font-size: 10.5px; color: #cbd5e1; margin-top: 2px; }
+
+    .vc-paid-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #16a34a;
+      color: #ffffff;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: .4px;
+      white-space: nowrap;
+    }
+
+    .vc-ticket-body {
+      padding: 18px 16px 14px;
+      text-align: center;
+    }
+
+    .vc-code-lbl {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      color: #64748b;
+      text-transform: uppercase;
+      margin-bottom: 7px;
+    }
+
+    .vc-code-pill {
+      display: block;
+      width: 100%;
+      padding: 13px 12px;
+      border-radius: 12px;
+      background: #f0fdf4;
+      border: 2px dashed #16a34a;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 26px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      color: #15803d;
+      cursor: pointer;
+      user-select: all;
+      transition: background .15s;
+    }
+    .vc-code-pill:hover { background: #dcfce7; }
+
+    .vc-meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 10px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px dashed #cbd5e1;
+      text-align: left;
+    }
+
+    .vc-meta-item span { display: block; font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: .3px; }
+    .vc-meta-item strong { display: block; font-size: 12.5px; font-weight: 800; color: #0f172a; margin-top: 1px; }
+
+    .vc-foot-tip {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    .vc-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .vc-actions .btn { padding: 10px 10px; font-size: 12.5px; }
+
+    /* ==================== INVOICE / KWITANSI SHEET (STYLE INCOME) ==================== */
+    .modal-box.modal-sheet {
+      max-width: 720px;
+      padding: 0;
+      background: #eef2f6;
+      border: 0;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sheet-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 16px;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sheet-topbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+    .sheet-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .sheet-btn:hover { filter: brightness(.97); }
+    .sheet-btn.pdf  { background: linear-gradient(135deg, #2563eb, #0ea5e9); border: 0; color: #ffffff; }
+    .sheet-btn.wa   { background: linear-gradient(135deg, #16a34a, #22c55e); border: 0; color: #ffffff; }
+    .sheet-btn.qris { background: linear-gradient(135deg, #0f172a, #1e3a8a); border: 0; color: #ffffff; }
+
+    .sheet-scroll { overflow-y: auto; padding: 16px; max-height: calc(100vh - 106px); }
+
+    .inv-sheet {
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 14px 36px -14px rgba(15, 23, 42, .18);
+      border: 1px solid #e2e8f0;
+    }
+
+    .inv-hd {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #ffffff;
+      padding: 22px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 14px;
+      border-bottom: 5px solid #2563eb;
+    }
+    .inv-sheet.is-paid .inv-hd { border-bottom-color: #16a34a; }
+
+    .inv-brand { font-size: 22px; font-weight: 900; letter-spacing: .3px; }
+    .inv-brand-sub { font-size: 12px; color: #cbd5e1; margin-top: 4px; }
+    .inv-brand-meta { font-size: 11px; color: #94a3b8; margin-top: 3px; }
+    .inv-doc-right { text-align: right; }
+    .inv-doc-title { font-size: 16px; font-weight: 800; letter-spacing: .5px; }
+    .inv-doc-no { font-size: 12px; color: #cbd5e1; font-family: monospace; margin-top: 3px; }
+
+    .inv-status-pill {
+      display: inline-block;
+      margin-top: 9px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .4px;
+      background: #e11d48;
+      color: #ffffff;
+    }
+    .inv-sheet.is-paid .inv-status-pill { background: #16a34a; }
+
+    .inv-body { padding: 20px 24px 24px; }
+    .inv-info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+    .inv-info-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 13px 15px; }
+    .inv-info-lbl { font-size: 10.5px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 6px; }
+    .inv-cust-name { font-size: 16px; font-weight: 800; color: #0f172a; margin-bottom: 6px; }
+    .inv-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; margin-top: 4px; }
+    .inv-kv span:first-child { color: #64748b; }
+    .inv-kv span:last-child { font-weight: 700; color: #0f172a; text-align: right; }
+
+    .inv-items-wrap { border: 1px solid #e2e8f0; border-radius: 12px; overflow-x: auto; margin-bottom: 18px; }
+    table.inv-items { width: 100%; border-collapse: collapse; }
+    table.inv-items th { background: #0f172a; color: #ffffff; text-align: left; padding: 10px 12px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+    table.inv-items td { padding: 12px; font-size: 12.5px; border-top: 1px solid #e2e8f0; color: #0f172a; }
+    table.inv-items .num { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .inv-total-grid { display: grid; grid-template-columns: 1fr 245px; gap: 14px; align-items: stretch; margin-bottom: 18px; }
+    .inv-stamp-box {
+      border: 2px solid #e11d48;
+      background: #fff1f2;
+      border-radius: 12px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+    }
+    .inv-sheet.is-paid .inv-stamp-box { border-color: #16a34a; background: #f0fdf4; }
+    .inv-stamp-title { font-size: 14px; font-weight: 900; color: #e11d48; letter-spacing: .4px; }
+    .inv-sheet.is-paid .inv-stamp-title { color: #16a34a; }
+    .inv-stamp-sub { font-size: 11.5px; color: #475569; margin-top: 4px; line-height: 1.45; }
+
+    .inv-sum-box { border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; display: flex; flex-direction: column; justify-content: space-between; }
+    .inv-sum-row { display: flex; justify-content: space-between; padding: 10px 13px; background: #f8fafc; font-size: 12.5px; color: #475569; }
+    .inv-sum-total {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 13px;
+      background: linear-gradient(135deg, #e11d48, #f97316);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .inv-sheet.is-paid .inv-sum-total { background: linear-gradient(135deg, #16a34a, #10b981); }
+    .inv-sum-total .big { font-size: 16px; font-variant-numeric: tabular-nums; }
+
+    .inv-note-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; font-size: 12px; color: #475569; line-height: 1.55; }
+    .inv-foot { margin-top: 16px; padding-top: 11px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: #64748b; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      z-index: 9999;
+      top: 16px;
+      left: 50%;
+      width: min(400px, calc(100% - 24px));
+      padding: 12px 15px;
+      border-radius: 12px;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      box-shadow: 0 14px 34px rgba(15, 23, 42, .22);
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, -16px);
+      transition: opacity .22s ease, transform .22s ease;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .toast.success { background: #15803d; }
+    .toast.error   { background: #dc2626; }
+
+    @media (max-width: 600px) {
+      .inv-info-grid, .inv-total-grid { grid-template-columns: 1fr; }
+      .inv-doc-right { text-align: left; }
+      .inv-hd, .inv-body { padding: 16px; }
+      .sheet-scroll { padding: 10px; }
+    }
+
+    @media (max-width: 520px) {
+      body { padding: 8px 6px 20px; }
+      .shell { border-radius: 14px; }
+      .brand-bar { padding: 10px 12px; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 9px; }
+      .brand-mark svg { width: 18px; height: 18px; }
+      .brand-name { font-size: 15.5px; }
+      .brand-sub { font-size: 10.5px; }
+      .pill { padding: 4px 9px; font-size: 10px; }
+      .body-pad { padding: 11px 10px 12px; }
+      .promo-banner { padding: 11px 12px; margin-bottom: 10px; border-radius: 12px; }
+      .promo-tag { font-size: 9.5px; padding: 3px 8px; margin-bottom: 6px; }
+      .promo-banner h1 { font-size: 15px; margin-bottom: 3px; }
+      .promo-banner p { font-size: 11.5px; line-height: 1.4; }
+      .promo-chips { display: none; }
+      .section-box { padding: 10px; margin-bottom: 10px; border-radius: 12px; }
+      .section-head { flex-wrap: nowrap; gap: 6px; margin-bottom: 8px; }
+      .section-title { font-size: 12.5px; }
+      .section-sub { font-size: 10px; }
+      .seg-tab { font-size: 10.5px; padding: 4px 8px; }
+      .paket-hint { display: none; }
+      .search-row { gap: 6px; }
+      .search-row input { padding: 8px 10px; font-size: 12.5px; border-radius: 9px; }
+      .search-row button { padding: 8px 13px; font-size: 12.5px; border-radius: 9px; }
+      .paket-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 7px; }
+      .paket-item { padding: 9px 8px 8px; border-radius: 11px; gap: 4px; }
+      .paket-name { font-size: 12px; }
+      .paket-tag { font-size: 8.5px; padding: 1.5px 5px; }
+      .paket-val { font-size: 10px; }
+      .paket-price { font-size: 13.5px; }
+      .paket-cta { font-size: 10px; padding: 5px 5px; border-radius: 6px; }
+      .btn { padding: 9px 10px; font-size: 12px; border-radius: 10px; }
+      .btn-row-2 { gap: 7px; }
+      .card-footer { padding: 9px 12px; font-size: 10.5px; }
+    }
+
+    .thermal-print-area { display: none; }
+
+    @media print {
+      body:not(.print-voucher):not(.print-thermal) > *:not(#invoice-modal) { display: none !important; }
+      body:not(.print-voucher):not(.print-thermal) #invoice-modal { position: static !important; display: block !important; background: #ffffff !important; padding: 0 !important; }
+      body:not(.print-voucher):not(.print-thermal) #invoice-modal .modal-box.modal-sheet { max-width: 100% !important; max-height: none !important; box-shadow: none !important; background: #ffffff !important; }
+      body:not(.print-voucher):not(.print-thermal) .sheet-topbar { display: none !important; }
+      body:not(.print-voucher):not(.print-thermal) .sheet-scroll { padding: 0 !important; max-height: none !important; overflow: visible !important; }
+      body:not(.print-voucher):not(.print-thermal) .inv-sheet { box-shadow: none !important; border: 0 !important; border-radius: 0 !important; }
+
+      body.print-voucher > *:not(#qris-modal) { display: none !important; }
+      body.print-voucher #qris-modal { position: static !important; display: block !important; background: #ffffff !important; padding: 0 !important; }
+      body.print-voucher #qris-modal .modal-box { max-width: 340px !important; margin: 0 auto !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+      body.print-voucher #qris-modal .modal-close,
+      body.print-voucher #qris-pending-pane,
+      body.print-voucher .vc-actions { display: none !important; }
+      body.print-voucher .vc-ticket-card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; }
+
+      body.print-thermal > *:not(#thermal-print-area) { display: none !important; }
+      body.print-thermal #thermal-print-area {
+        display: block !important;
+        width: 54mm !important;
+        padding: 2mm !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        font-family: 'Courier New', Courier, monospace !important;
+        font-size: 11px !important;
+        line-height: 1.35 !important;
+      }
+      body.print-thermal .th-center { text-align: center; }
+      body.print-thermal .th-title { font-size: 14px; font-weight: 800; letter-spacing: .5px; }
+      body.print-thermal .th-sub { font-size: 10px; }
+      body.print-thermal .th-badge { font-size: 11px; font-weight: 800; margin-top: 3px; }
+      body.print-thermal .th-lbl { font-size: 9.5px; margin-top: 2px; }
+      body.print-thermal .th-code { font-size: 20px; font-weight: 900; letter-spacing: 2px; margin: 4px 0; }
+      body.print-thermal .th-hr { border-top: 1px dashed #000; margin: 5px 0; }
+      body.print-thermal .th-kv { display: flex; justify-content: space-between; gap: 4px; font-size: 10.5px; }
+      body.print-thermal .th-kv span:last-child { text-align: right; font-weight: 700; }
+      body.print-thermal .th-total { font-size: 12px; font-weight: 800; }
+      body.print-thermal .th-foot { font-size: 10px; margin-top: 3px; }
+      body.print-thermal .th-url { font-size: 11px; font-weight: 800; word-break: break-all; margin: 2px 0; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast" role="alert" aria-live="assertive"></div>
+
+  <main class="shell">
+    <!-- HEADER BRAND -->
+    <header class="brand-bar">
+      <div class="brand-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+            <path d="M256 416a32 32 0 1 0 32 32 32 32 0 0 0-32-32Zm0-128a160 160 0 0 0-113.14 46.86l22.63 22.63a128 128 0 0 1 181 0l22.63-22.63A160 160 0 0 0 256 288Zm0-128a288 288 0 0 0-203.14 84.86l22.63 22.63a256 256 0 0 1 360.94 0l22.63-22.63A288 288 0 0 0 256 160Z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name" id="brand-logo-text"><span class="kw">KWH</span><span class="hs">otspot</span></div>
+          <div class="brand-sub">Portal Layanan &amp; Tagihan Wi-Fi</div>
+        </div>
+      </div>
+      <span class="pill primary" id="header-pill">
+        <span class="dot"></span>
+        <span id="header-pill-text">Memeriksa...</span>
+      </span>
+    </header>
+
+    <!-- LOADING DETEKSI IP -->
+    <section class="loading-state" id="view-loading">
+      <div class="spinner" aria-hidden="true"></div>
+      <p>Memeriksa status perangkat Anda...</p>
+    </section>
+
+    <!-- ==================== MODE A: AUTO-DETECT TAGIHAN (DALAM PARENT) ==================== -->
+    <section class="body-pad hidden" id="view-isolir">
+      <div class="isolir-hero">
+        <div class="status-badge-ico" id="main-status-icon" aria-hidden="true">🔒</div>
+        <h1 id="status-title">Status Tagihan</h1>
+        <p id="status-desc">Memuat rincian tagihan Wi-Fi Anda...</p>
+      </div>
+
+      <div class="summary-card">
+        <div class="summary-top">
+          <div>
+            <div class="summary-label" id="summary-label">Total Tagihan</div>
+            <div class="summary-amount" id="summary-total">Rp 0</div>
+          </div>
+          <span class="pill danger" id="summary-badge">BELUM DIBAYAR</span>
+        </div>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <span>Pelanggan</span>
+            <strong id="summary-name">-</strong>
+          </div>
+          <div class="meta-item">
+            <span id="summary-due-label">ID / Jatuh Tempo</span>
+            <strong id="summary-id-due">-</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-stack">
+        <button class="btn btn-primary" id="btn-pay-qris-direct" type="button">
+          📱 Bayar Otomatis via QRIS
+        </button>
+        <button class="btn btn-wa hidden" id="btn-download-pdf-main" type="button">
+          📥 Download Kwitansi (PDF)
+        </button>
+        <div class="btn-row-2">
+          <button class="btn btn-outline" id="check-button" type="button">
+            📄 Lihat Invoice
+          </button>
+          <button class="btn btn-soft" id="btn-isolir-pdf" type="button">
+            📥 Invoice PDF
+          </button>
+        </div>
+        <div class="btn-row-2">
+          <button class="btn btn-danger-soft" id="btn-isolir-trouble" type="button">
+            🛠️ Lapor Gangguan
+          </button>
+          <button class="btn btn-outline" id="btn-open-promo-from-isolir" type="button">
+            🎫 Portal &amp; Voucher
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODE B: PORTAL PROMO (DI LUAR PARENT) ==================== -->
+    <section class="body-pad hidden" id="view-promo">
+      <!-- CUSTOM BANNER SLIDER (DARI STUDIO MEDIA & BANNER) -->
+      <div class="media-carousel hidden" id="portal-banner-carousel"></div>
+
+      <!-- HERO BANNER PROMO -->
+      <div class="promo-banner" id="portal-hero-banner">
+        <span class="promo-tag">⚡ Wi-Fi Cepat &amp; Stabil · Bayar QRIS Instan</span>
+        <h1>Internet Cepat Tanpa Ribet untuk Rumah &amp; Hotspot</h1>
+        <p>Beli voucher hotspot via QRIS otomatis, cek tagihan (Kwitansi / Invoice PDF), atau ajukan pasang baru Wi-Fi rumahan.</p>
+        <div class="promo-chips">
+          <span class="promo-chip">🎫 Voucher QRIS Instan</span>
+          <span class="promo-chip">🧾 Kwitansi &amp; Invoice PDF</span>
+          <span class="promo-chip">🏠 Pasang Baru Cepat</span>
+        </div>
+      </div>
+
+      <!-- CEK TAGIHAN & VOUCHER -->
+      <div class="section-box">
+        <div class="section-head">
+          <h2 class="section-title">Cek Tagihan &amp; Voucher</h2>
+          <span class="section-sub">ID / No. WA / Kode Voucher</span>
+        </div>
+        <form class="search-row" id="promo-search-form" autocomplete="off">
+          <input id="promo-search-input" type="text" placeholder="Contoh: 015 / 0812xxxx / kode voucher" maxlength="64" required>
+          <button class="btn btn-primary" id="promo-search-btn" type="submit">Cek</button>
+        </form>
+        <div class="search-result hidden" id="promo-search-result"></div>
+      </div>
+
+      <!-- PILIHAN PAKET: HOTSPOT BELI VOUCHER QRIS / BULANAN PASANG BARU -->
+      <div class="section-box">
+        <div class="section-head">
+          <h2 class="section-title" id="promo-paket-heading">Beli Voucher QRIS</h2>
+          <div class="seg-tabs" role="tablist">
+            <button class="seg-tab active" data-paket-tab="hotspot" type="button">🎫 Voucher QRIS</button>
+            <button class="seg-tab" data-paket-tab="bulanan" type="button">🏠 Pasang Baru</button>
+          </div>
+        </div>
+        <p class="paket-hint" id="promo-paket-hint">Pilih voucher hotspot, scan QRIS, kode voucher langsung aktif otomatis.</p>
+        <div class="paket-grid" id="promo-paket-grid"></div>
+      </div>
+
+      <!-- AKSI CEPAT -->
+      <div class="btn-row-2">
+        <button class="btn btn-danger-soft" id="btn-open-trouble" type="button">
+          🛠️ Lapor Gangguan
+        </button>
+        <a class="btn btn-wa" id="promo-wa-link" href="https://wa.me/6288216096137" target="_blank" rel="noopener noreferrer">
+          💬 WhatsApp Admin
+        </a>
+      </div>
+    </section>
+
+    <footer class="card-footer">
+      <span id="footer-info">KWHotspot · Layanan 24/7</span>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+        <button class="link-btn hidden" id="btn-back-mybill" type="button">← Tagihan Saya</button>
+        <a class="link-btn" id="link-hotspot-login" href="http://hotspot.local">Login Hotspot</a>
+        <a class="link-btn" href="simple/login">Panel Admin</a>
+      </div>
+    </footer>
+  </main>
+
+  <!-- ==================== MODAL 1: INVOICE / KWITANSI TERPUSAT ==================== -->
+  <div class="modal-overlay" id="invoice-modal" role="dialog" aria-modal="true" aria-labelledby="invoice-doc-title">
+    <section class="modal-box modal-sheet">
+      <div class="sheet-topbar">
+        <div class="sheet-topbar-actions">
+          <button class="sheet-btn pdf" id="invoice-pdf-button" type="button">📥 Download PDF</button>
+          <button class="sheet-btn" id="invoice-print-button" type="button">🖨️ Cetak</button>
+          <button class="sheet-btn" id="invoice-thermal-button" type="button" style="background:#0f172a;color:#fff;border-color:#0f172a;">🧾 Thermal</button>
+          <button class="sheet-btn qris" id="invoice-qris-button" type="button">📱 Bayar QRIS</button>
+        </div>
+        <button class="modal-close" style="position:static;" data-close="invoice-modal" type="button" aria-label="Tutup">&times;</button>
+      </div>
+
+      <iframe id="invoice-unified-frame" class="hidden" title="Invoice / Kwitansi" style="width:100%;height:76vh;border:0;background:#f1f5f9;"></iframe>
+
+      <div class="sheet-scroll" id="invoice-local-scroll">
+        <article class="inv-sheet" id="inv-sheet-card">
+          <header class="inv-hd">
+            <div>
+              <div class="inv-brand" id="inv-brand-logo"><span style="color:#ef4444;">KWH</span><span style="color:#ffffff;">otspot</span></div>
+              <div class="inv-brand-sub">Layanan Internet Wi-Fi &amp; Broadband Cepat</div>
+              <div class="inv-brand-meta">Koneksi Stabil · Dukungan Cepat · Billing Otomatis</div>
+            </div>
+            <div class="inv-doc-right">
+              <div class="inv-doc-title" id="invoice-doc-title">INVOICE TAGIHAN</div>
+              <div class="inv-doc-no">No: <span id="doc-no">-</span></div>
+              <span class="inv-status-pill" id="invoice-badge">BELUM BAYAR (UNPAID)</span>
+            </div>
+          </header>
+
+          <div class="inv-body">
+            <section class="inv-info-grid">
+              <div class="inv-info-box">
+                <div class="inv-info-lbl" id="doc-billto-label">Ditagihkan Kepada</div>
+                <div class="inv-cust-name" id="queue-name">-</div>
+                <div class="inv-kv"><span>ID / Target</span><span style="font-family:monospace;" id="client-ip">-</span></div>
+                <div class="inv-kv"><span>WhatsApp</span><span id="nowa">-</span></div>
+                <div class="inv-kv"><span>Kategori</span><span>Pelanggan Bulanan</span></div>
+              </div>
+
+              <div class="inv-info-box">
+                <div class="inv-info-lbl">Informasi Tagihan</div>
+                <div class="inv-kv"><span>Periode</span><span id="doc-period">-</span></div>
+                <div class="inv-kv"><span id="doc-due-label">Jatuh Tempo</span><span id="due-date">-</span></div>
+                <div class="inv-kv"><span>Tanggal Cetak</span><span id="doc-issued">-</span></div>
+                <div class="inv-kv"><span>Status</span><span id="doc-status-inline">-</span></div>
+              </div>
+            </section>
+
+            <div class="inv-items-wrap">
+              <table class="inv-items">
+                <thead>
+                  <tr>
+                    <th>Deskripsi Layanan</th>
+                    <th>Periode</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Nominal</th>
+                  </tr>
+                </thead>
+                <tbody id="inv-items-body"></tbody>
+              </table>
+            </div>
+
+            <section class="inv-total-grid">
+              <div class="inv-stamp-box">
+                <div class="inv-stamp-title" id="inv-stamp-title">⏳ MENUNGGU PEMBAYARAN</div>
+                <div class="inv-stamp-sub" id="inv-stamp-sub">Mohon selesaikan pembayaran sebelum jatuh tempo agar layanan tetap aktif.</div>
+              </div>
+
+              <div class="inv-sum-box">
+                <div class="inv-sum-row"><span>Subtotal</span><strong id="inv-subtotal">-</strong></div>
+                <div class="inv-sum-total">
+                  <span id="doc-total-label">TOTAL TAGIHAN</span>
+                  <span class="big" id="queue-comment">-</span>
+                </div>
+              </div>
+            </section>
+
+            <div class="inv-note-box" id="inv-note-box"></div>
+
+            <footer class="inv-foot">
+              <span id="inv-foot-brand">KWHotspot · Billing Otomatis</span>
+              <span>Dicetak <span id="doc-foot-issued">-</span></span>
+            </footer>
+          </div>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== MODAL 2: BELI VOUCHER QRIS ==================== -->
+  <div class="modal-overlay" id="buy-modal" role="dialog" aria-modal="true" aria-labelledby="buy-modal-title">
+    <section class="modal-box">
+      <button class="modal-close" data-close="buy-modal" type="button" aria-label="Tutup">&times;</button>
+      <h2 id="buy-modal-title">Beli Voucher dengan QRIS</h2>
+      <p class="modal-desc">Isi nama &amp; No. WhatsApp untuk membuat QRIS. Setelah lunas, kode voucher otomatis muncul di layar &amp; dikirim ke WA.</p>
+
+      <div class="selected-paket-banner">
+        <div>
+          <strong id="buy-banner-name">-</strong>
+          <span id="buy-banner-val">Voucher Hotspot · QRIS Otomatis</span>
+        </div>
+        <div class="sp-price" id="buy-banner-price">Rp 0</div>
+      </div>
+
+      <form id="buy-form">
+        <input type="hidden" id="buy-paket-id" value="">
+        <div class="field">
+          <label for="buy-name">Nama</label>
+          <input id="buy-name" type="text" placeholder="Nama Anda" required maxlength="50">
+        </div>
+        <div class="field">
+          <label for="buy-wa">No. WhatsApp</label>
+          <input id="buy-wa" type="tel" placeholder="08xxxxxxxxxx" required maxlength="20">
+        </div>
+        <button class="btn btn-primary" id="buy-submit-btn" type="submit">📱 Bayar &amp; Buat QRIS</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- ==================== MODAL 3: PERMINTAAN PASANG BARU (PSB) ==================== -->
+  <div class="modal-overlay" id="install-modal" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
+    <section class="modal-box">
+      <button class="modal-close" data-close="install-modal" type="button" aria-label="Tutup">&times;</button>
+      <h2 id="install-modal-title">Permintaan Pasang Baru Wi-Fi</h2>
+      <p class="modal-desc">Order Anda langsung masuk ke Agenda PSB Admin &amp; dilanjutkan konfirmasi via WhatsApp.</p>
+
+      <div class="selected-paket-banner bulanan">
+        <div>
+          <strong id="inst-banner-name">-</strong>
+          <span id="inst-banner-val">Paket Bulanan Unlimited</span>
+        </div>
+        <div class="sp-price" id="inst-banner-price">Rp 0</div>
+      </div>
+
+      <form id="install-form">
+        <input type="hidden" id="inst-paket-name" value="">
+        <input type="hidden" id="inst-paket-price" value="">
+        <input type="hidden" id="inst-paket-amount" value="0">
+        <div class="field">
+          <label for="inst-name">Nama Lengkap</label>
+          <input id="inst-name" type="text" placeholder="Nama pemohon pemasangan" required maxlength="60">
+        </div>
+        <div class="field">
+          <label for="inst-wa">No. WhatsApp Aktif</label>
+          <input id="inst-wa" type="tel" placeholder="08xxxxxxxxxx" required maxlength="20">
+        </div>
+        <div class="field">
+          <label for="inst-address">Alamat Pemasangan (Dusun / RT-RW / Patokan)</label>
+          <textarea id="inst-address" placeholder="Contoh: Dusun Soka RT 02/03, dekat masjid..." required maxlength="240"></textarea>
+        </div>
+        <div class="field">
+          <label for="inst-note">Catatan Tambahan (Opsional)</label>
+          <input id="inst-note" type="text" placeholder="Misal: Siap dipasang sore hari" maxlength="120">
+        </div>
+        <button class="btn btn-wa" id="install-submit-btn" type="submit">🏠 Kirim Permintaan Pasang Baru</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- ==================== MODAL 4: LAPOR GANGGUAN / TROUBLE ==================== -->
+  <div class="modal-overlay" id="trouble-modal" role="dialog" aria-modal="true" aria-labelledby="trouble-modal-title">
+    <section class="modal-box">
+      <button class="modal-close" data-close="trouble-modal" type="button" aria-label="Tutup">&times;</button>
+      <h2 id="trouble-modal-title">🛠️ Lapor Gangguan / Trouble</h2>
+      <p class="modal-desc">Laporan Anda masuk otomatis ke Agenda Trouble teknisi di Dashboard Admin &amp; bisa dilanjutkan ke WhatsApp Admin.</p>
+
+      <div class="trouble-chips">
+        <button type="button" class="trouble-chip" data-trouble-tpl="Modem lampu LOS merah / tidak ada sinyal">🔴 LOS Merah</button>
+        <button type="button" class="trouble-chip" data-trouble-tpl="Internet sangat lambat / buffering">🐢 Lambat</button>
+        <button type="button" class="trouble-chip" data-trouble-tpl="Koneksi sering putus-nyambung">⚡ Putus-Putus</button>
+        <button type="button" class="trouble-chip" data-trouble-tpl="Wi-Fi terhubung tapi tidak ada internet">📵 No Internet</button>
+      </div>
+
+      <form id="trouble-form">
+        <div class="field">
+          <label for="trb-name">Nama / ID Pelanggan</label>
+          <input id="trb-name" type="text" placeholder="Contoh: Budi (ID 015)" required maxlength="60">
+        </div>
+        <div class="field">
+          <label for="trb-wa">No. WhatsApp Aktif</label>
+          <input id="trb-wa" type="tel" placeholder="08xxxxxxxxxx" required maxlength="20">
+        </div>
+        <div class="field">
+          <label for="trb-address">Alamat / Lokasi (Opsional)</label>
+          <input id="trb-address" type="text" placeholder="Dusun / patokan rumah" maxlength="160">
+        </div>
+        <div class="field">
+          <label for="trb-desc">Detail Gangguan</label>
+          <textarea id="trb-desc" placeholder="Jelaskan kendala koneksi yang dialami..." required maxlength="360"></textarea>
+        </div>
+        <button class="btn btn-primary" id="trouble-submit-btn" type="submit">📩 Kirim Laporan Gangguan</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- ==================== MODAL 5: PEMBAYARAN QRIS & VOUCHER TERBIT ==================== -->
+  <div class="modal-overlay" id="qris-modal" role="dialog" aria-modal="true" aria-labelledby="qris-modal-title">
+    <section class="modal-box">
+      <button class="modal-close" data-close="qris-modal" type="button" aria-label="Tutup">&times;</button>
+
+      <div id="qris-pending-pane">
+        <h2 id="qris-modal-title">Pembayaran QRIS</h2>
+        <p class="modal-desc" id="qris-info">Menyiapkan QRIS pembayaran...</p>
+        <p class="qris-amount" id="qris-amount"></p>
+        <img id="qris-image" alt="QRIS pembayaran" class="hidden">
+        <p class="qris-status" id="qris-status" aria-live="polite"></p>
+      </div>
+
+      <div id="qris-voucher-pane" class="hidden">
+        <article class="vc-ticket-card">
+          <header class="vc-ticket-hd" id="vc-ticket-hd">
+            <div>
+              <div class="vc-brand" id="vc-brand-logo"><span style="color:#ef4444;">KWH</span><span style="color:#ffffff;">otspot</span></div>
+              <div class="vc-brand-sub" id="vc-brand-sub">Voucher Wi-Fi Hotspot</div>
+            </div>
+          </header>
+          <div class="vc-ticket-body">
+            <div class="vc-code-lbl" id="vc-code-lbl">Kode Voucher</div>
+            <button type="button" class="vc-code-pill" id="qris-voucher-code" title="Klik untuk menyalin">-</button>
+            <div class="vc-meta-grid">
+              <div class="vc-meta-item"><span>Paket</span><strong id="vc-meta-paket">-</strong></div>
+              <div class="vc-meta-item"><span>Masa Aktif</span><strong id="vc-meta-valid">-</strong></div>
+              <div class="vc-meta-item"><span>Nominal</span><strong id="vc-meta-price">-</strong></div>
+              <div class="vc-meta-item"><span>Tanggal</span><strong id="vc-meta-date">-</strong></div>
+            </div>
+            <div class="vc-foot-tip" id="vc-foot-tip">Masukkan kode di atas pada halaman Login Hotspot.</div>
+          </div>
+        </article>
+
+        <div class="vc-actions">
+          <button type="button" class="btn btn-primary" id="btn-copy-voucher">📋 Salin Kode</button>
+          <button type="button" class="btn btn-soft" id="btn-pdf-voucher">📥 Download PDF</button>
+          <button type="button" class="btn btn-outline" id="btn-print-voucher">🖨️ Cetak</button>
+          <button type="button" class="btn btn-outline" id="btn-thermal-voucher" style="background:#0f172a;color:#fff;border-color:#0f172a;">🧾 Thermal</button>
+          <button type="button" class="btn btn-wa" id="btn-wa-voucher" style="grid-column:1 / -1;">💬 Share WA</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="thermal-print-area" class="thermal-print-area" aria-hidden="true"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const APP_CFG  = (window.APP_CONFIG && typeof window.APP_CONFIG === 'object') ? window.APP_CONFIG : {};
+  const API_URL  = APP_CFG.api_url || 'Tagihan/index.php';
+  const apiEndpoint = (qs) => API_URL + (API_URL.includes('?') ? '&' : '?') + qs;
+  const PPP_URL  = APP_CFG.router_slug
+    ? ('shop/ppp.php?r=' + encodeURIComponent(APP_CFG.router_slug))
+    : (APP_CFG.router_id ? ('shop/ppp.php?router=' + encodeURIComponent(APP_CFG.router_id)) : 'shop/ppp.php');
+  const ADMIN_WA = (APP_CFG.wa_admin && String(APP_CFG.wa_admin).trim()) ? String(APP_CFG.wa_admin).trim() : '6288216096137';
+  const HOTSPOT_DNS = String(APP_CFG.mt_dns || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'hotspot.local';
+  const HOTSPOT_LOGIN_URL = APP_CFG.hotspot_login || ('http://' + HOTSPOT_DNS);
+  function splitBrandParts(raw, dnHint, nsHint) {
+    if (dnHint) return { dn: String(dnHint), ns: String(nsHint || ''), plain: String(dnHint) + String(nsHint || '') };
+    const s = String(raw || 'KWH@otspot').trim();
+    if (s.includes('@')) {
+      const i = s.indexOf('@');
+      const a = s.slice(0, i).trim() || 'DOiT';
+      const b = s.slice(i + 1).trim();
+      return { dn: a, ns: b, plain: a + b };
+    }
+    if (s.includes(' ')) {
+      const i = s.indexOf(' ');
+      return { dn: s.slice(0, i), ns: s.slice(i), plain: s };
+    }
+    if (s.length > 3) return { dn: s.slice(0, 3), ns: s.slice(3), plain: s };
+    return { dn: s || 'KWH', ns: '', plain: s || 'KWHotspot' };
+  }
+  const BRAND_PARTS = splitBrandParts(APP_CFG.brand_raw || APP_CFG.brand_name, APP_CFG.brand_dn, APP_CFG.brand_ns);
+  const BRAND_DN    = BRAND_PARTS.dn;
+  const BRAND_NS    = BRAND_PARTS.ns;
+  const BRAND_NAME  = String(APP_CFG.brand_name || BRAND_PARTS.plain || 'KWHotspot').replace(/@+/g, '').trim() || 'KWHotspot';
+  const VC_TPL_RAW  = (APP_CFG.voucher_tpl && typeof APP_CFG.voucher_tpl === 'object') ? APP_CFG.voucher_tpl : {};
+  const VC_TH_RAW   = (VC_TPL_RAW.theme && typeof VC_TPL_RAW.theme === 'object') ? VC_TPL_RAW.theme : {};
+  const VC_TPL = {
+    hd_bg:          VC_TH_RAW.hd_bg || 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+    hd_text:        VC_TH_RAW.hd_text || '#ffffff',
+    hd_sub:         VC_TH_RAW.hd_sub || '#cbd5e1',
+    brand_accent:   VC_TH_RAW.brand_accent || '#ef4444',
+    vc_accent:      VC_TH_RAW.vc_accent || VC_TH_RAW.paid_color || '#0f172a',
+    vc_soft:        VC_TH_RAW.vc_soft || VC_TH_RAW.paid_soft || '#f1f5f9',
+    paid_color:     VC_TH_RAW.vc_accent || VC_TH_RAW.paid_color || '#0f172a',
+    paid_soft:      VC_TH_RAW.vc_soft || VC_TH_RAW.paid_soft || '#f1f5f9',
+    pdf_hd:         VC_TH_RAW.pdf_hd || '0.06 0.11 0.22',
+    pdf_hd_light:   Boolean(VC_TH_RAW.pdf_hd_light),
+    pdf_vc_accent:  VC_TH_RAW.pdf_vc_accent || VC_TH_RAW.pdf_paid || '0.06 0.11 0.22',
+    pdf_vc_soft:    VC_TH_RAW.pdf_vc_soft || '0.95 0.96 0.98',
+    pdf_paid:       VC_TH_RAW.pdf_vc_accent || VC_TH_RAW.pdf_paid || '0.06 0.11 0.22',
+    subtitle:       VC_TPL_RAW.subtitle || 'Voucher Wi-Fi Hotspot',
+    code_label:     VC_TPL_RAW.code_label || 'Kode Voucher',
+    footer_tip:     VC_TPL_RAW.footer_tip || 'Login Hotspot: {dns}',
+    thermal_footer: VC_TPL_RAW.thermal_footer || 'Terima kasih · Selamat berselancar'
+  };
+  function resolveVcTip() {
+    return String(VC_TPL.footer_tip || 'Login Hotspot: {dns}')
+      .replace(/\{dns\}/g, HOTSPOT_LOGIN_URL)
+      .replace(/\{brand\}/g, BRAND_NAME);
+  }
+
+  const FALLBACK_PAKET = {
+    hotspot: [
+      { id: 0, name: '1 HARI',  validity: '1d',  amount: 2000,  type: 'hotspot' },
+      { id: 0, name: '6 HARI',  validity: '6d',  amount: 7000,  type: 'hotspot' },
+      { id: 0, name: '13 HARI', validity: '13d', amount: 13000, type: 'hotspot' },
+      { id: 0, name: '1 BULAN', validity: '30d', amount: 30000, type: 'hotspot' }
+    ],
+    bulanan: [
+      { id: 0, name: 'HEMAT',  validity: '30d', amount: 100000, type: 'member' },
+      { id: 0, name: 'SILVER', validity: '30d', amount: 150000, type: 'member' },
+      { id: 0, name: 'GOLD',   validity: '30d', amount: 200000, type: 'member' }
+    ]
+  };
+
+  const VOUCHER_PALETTES = [
+    { c1: '#2563eb', c2: '#0ea5e9', soft: '#eff6ff', text: '#1d4ed8', border: '#bfdbfe' },
+    { c1: '#7c3aed', c2: '#a855f7', soft: '#f5f3ff', text: '#6d28d9', border: '#ddd6fe' },
+    { c1: '#059669', c2: '#10b981', soft: '#ecfdf5', text: '#047857', border: '#a7f3d0' },
+    { c1: '#d97706', c2: '#f59e0b', soft: '#fffbeb', text: '#b45309', border: '#fde68a' },
+    { c1: '#e11d48', c2: '#f43f5e', soft: '#fff1f2', text: '#be123c', border: '#fecdd3' },
+    { c1: '#0891b2', c2: '#06b6d4', soft: '#ecfeff', text: '#0e7490', border: '#a5f3fc' }
+  ];
+
+  const shuffledPalettes = VOUCHER_PALETTES.slice();
+  for (let i = shuffledPalettes.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = shuffledPalettes[i];
+    shuffledPalettes[i] = shuffledPalettes[j];
+    shuffledPalettes[j] = tmp;
+  }
+
+  let toastTimer = null;
+  let qrisTimer  = null;
+  let currentClientData = null;
+  let activeModalClient = null;
+  let activeSearchQuery = '';
+  let activePaketTab = 'hotspot';
+  let activeQrisMeta = { paketName: 'Voucher Wi-Fi', validity: '-', amountRp: 0, buyerName: '', buyerWa: '', orderId: '' };
+  let issuedVoucherData = null;
+
+  let promoConfig = {
+    qris: APP_CFG.qris !== false,
+    paket: {
+      hotspot: (APP_CFG.paket && Array.isArray(APP_CFG.paket.hotspot) && APP_CFG.paket.hotspot.length)
+        ? APP_CFG.paket.hotspot : FALLBACK_PAKET.hotspot,
+      bulanan: (APP_CFG.paket && Array.isArray(APP_CFG.paket.bulanan) && APP_CFG.paket.bulanan.length)
+        ? APP_CFG.paket.bulanan : FALLBACK_PAKET.bulanan
+    }
+  };
+
+  const byId = (id) => document.getElementById(id);
+
+  const viewLoading  = byId('view-loading');
+  const viewIsolir   = byId('view-isolir');
+  const viewPromo    = byId('view-promo');
+  const invoiceModal = byId('invoice-modal');
+  const buyModal     = byId('buy-modal');
+  const installModal = byId('install-modal');
+  const troubleModal = byId('trouble-modal');
+  const qrisModal    = byId('qris-modal');
+
+  byId('promo-wa-link').href = `https://wa.me/${ADMIN_WA}?text=${encodeURIComponent('Halo Admin KWHotspot, saya ingin info layanan Wi-Fi.')}`;
+
+  /* ==================== HELPERS ==================== */
+  function formatRp(num) {
+    const n = Number(num);
+    return Number.isFinite(n) ? 'Rp ' + Math.round(n).toLocaleString('id-ID') : '-';
+  }
+
+  function formatDueDate(raw) {
+    const val = String(raw || '').trim();
+    if (val) {
+      const parsed = new Date(val.slice(0, 10) + 'T00:00:00');
+      if (!Number.isNaN(parsed.getTime())) {
+        return parsed.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+      }
+      return val;
+    }
+    const today = new Date();
+    const fallback = new Date(today.getFullYear(), today.getMonth(), Number(APP_CFG.due_day) || 5);
+    return fallback.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function showToast(message, type = 'error') {
+    const el = byId('toast');
+    clearTimeout(toastTimer);
+    el.textContent = message;
+    el.className = `toast ${type} show`;
+    toastTimer = setTimeout(() => el.classList.remove('show'), 4000);
+  }
+
+  function openModal(modal) {
+    modal.classList.add('show');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal(modal) {
+    modal.classList.remove('show');
+    if (!document.querySelector('.modal-overlay.show')) {
+      document.body.style.overflow = '';
+    }
+    if (modal === qrisModal) {
+      clearInterval(qrisTimer);
+    }
+  }
+
+  function closeAllModals() {
+    [invoiceModal, buyModal, installModal, troubleModal, qrisModal].forEach(closeModal);
+  }
+
+  async function requestJson(url, options = {}) {
+    let response;
+    try {
+      response = await fetch(url, { cache: 'no-store', ...options });
+    } catch {
+      throw new Error('Tidak dapat terhubung ke server.');
+    }
+    const text = await response.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`Respons server tidak valid (HTTP ${response.status}).`);
+    }
+    if (!response.ok || data.error || data.ok === false || data.success === false) {
+      throw new Error(data.message || data.error || `Permintaan gagal (HTTP ${response.status}).`);
+    }
+    return data;
+  }
+
+  /* ==================== GENERATOR PDF NATIVE (STYLE INCOME/INVOICE.PHP) ==================== */
+  function pdfAscii(str) {
+    return String(str ?? '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function pdfEsc(str) {
+    return pdfAscii(str).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  }
+
+  function pdfTextWidth(str, fontSize, bold) {
+    const s = pdfAscii(str);
+    const narrow = "ilI1.,:;|!()[]' ";
+    const wide = 'MWGOQ@#%&';
+    let units = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (narrow.indexOf(ch) >= 0) units += 0.28;
+      else if (wide.indexOf(ch) >= 0) units += 0.78;
+      else if (ch >= 'A' && ch <= 'Z') units += 0.64;
+      else units += 0.53;
+    }
+    return units * fontSize * (bold ? 1.05 : 1.0);
+  }
+
+  function formatPeriodId(dueRaw) {
+    const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    let dt = new Date();
+    const s = String(dueRaw || '').trim();
+    if (s.length >= 10) {
+      const parsed = new Date(s.slice(0, 10) + 'T00:00:00');
+      if (!Number.isNaN(parsed.getTime())) dt = parsed;
+    }
+    return months[dt.getMonth()] + ' ' + dt.getFullYear();
+  }
+
+  function formatIssuedWib() {
+    const now = new Date();
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).formatToParts(now);
+      const get = (t) => (parts.find((p) => p.type === t) || {}).value || '00';
+      return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`;
+    } catch {
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+  }
+
+  function makeDocNumber(isPaid, clientId) {
+    const now = new Date();
+    const ym = String(now.getFullYear()) + String(now.getMonth() + 1).padStart(2, '0');
+    const idClean = String(clientId || '000').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || '000';
+    return (isPaid ? 'KWT-' : 'INV-') + ym + '-' + idClean;
+  }
+
+  function buildDocFromClient(data) {
+    const status = String(data.status || '').trim().toLowerCase();
+    const isPaid = status === 'l' || status === 'lunas' || status === 'paid' || data.paid === true;
+    const priceK = Number(data.price ?? data.paket_nilai);
+    const totalK = Number(data.total);
+    const priceRp = Number.isFinite(priceK) && priceK > 0 ? priceK * 1000 : Number(data.tagihan_rp || 0);
+    const totalRp = Number.isFinite(totalK) && totalK > 0 ? totalK * 1000 : (Number(data.tagihan_rp || 0) || priceRp);
+    const dendaRp = isPaid ? 0 : Math.max(0, totalRp - priceRp);
+    const clientId = String(data.id || data.ip_suffix || data.ip || '-');
+    const voucherRaw = String(data.voucher || '').trim();
+    const voucher = (voucherRaw && voucherRaw !== '0' && voucherRaw !== '!') ? voucherRaw : '';
+
+    return {
+      isPaid,
+      docTitle: isPaid ? 'KWITANSI PEMBAYARAN' : 'INVOICE TAGIHAN',
+      statusText: isPaid ? 'LUNAS (PAID)' : 'BELUM BAYAR (UNPAID)',
+      docNo: makeDocNumber(isPaid, clientId),
+      clientId,
+      name: String(data.name || data.queue_name || 'Pelanggan'),
+      wa: String(data.nowa || data.wa || '-'),
+      priceRp,
+      dendaRp,
+      totalRp,
+      period: formatPeriodId(data.due_date),
+      dueText: data.jatuh_tempo || formatDueDate(data.due_date),
+      voucher,
+      issuedAt: formatIssuedWib(),
+      queueId: String(data.queue_id || '')
+    };
+  }
+
+  function renderInvoiceSheet(clientData) {
+    activeModalClient = clientData;
+    const doc = buildDocFromClient(clientData);
+    const isPaid = doc.isPaid;
+
+    // Jika tersedia URL terpusat dari simple/invoice (mengikuti tema & tag admin), tampilkan langsung
+    const uniFrame = byId('invoice-unified-frame');
+    const localScroll = byId('invoice-local-scroll');
+    const embedUrl = clientData && (clientData.invoice_embed_url || (clientData.invoice_url ? (clientData.invoice_url + '&embed=1') : ''));
+    if (uniFrame && localScroll && embedUrl) {
+      uniFrame.src = embedUrl;
+      uniFrame.classList.remove('hidden');
+      localScroll.classList.add('hidden');
+      // Sembunyikan tombol duplikat di bar luar karena invoice.php sudah membawa toolbar PDF/Cetak/Thermal/WA
+      byId('invoice-pdf-button').classList.add('hidden');
+      byId('invoice-print-button').classList.add('hidden');
+      byId('invoice-thermal-button').classList.add('hidden');
+      byId('invoice-qris-button').classList.toggle('hidden', isPaid || !doc.queueId);
+      return;
+    }
+
+    if (uniFrame && localScroll) {
+      uniFrame.classList.add('hidden');
+      localScroll.classList.remove('hidden');
+      byId('invoice-pdf-button').classList.remove('hidden');
+      byId('invoice-print-button').classList.remove('hidden');
+      byId('invoice-thermal-button').classList.remove('hidden');
+    }
+
+    const sheet = byId('inv-sheet-card');
+    sheet.classList.toggle('is-paid', isPaid);
+
+    byId('invoice-doc-title').textContent = doc.docTitle;
+    byId('doc-no').textContent            = doc.docNo;
+    byId('invoice-badge').textContent     = doc.statusText;
+    byId('doc-billto-label').textContent  = isPaid ? 'Diterima Dari' : 'Ditagihkan Kepada';
+    byId('queue-name').textContent        = doc.name;
+    byId('client-ip').textContent         = doc.clientId;
+    byId('nowa').textContent              = doc.wa || '-';
+    byId('doc-period').textContent        = doc.period;
+    byId('doc-due-label').textContent     = isPaid ? 'Aktif Sampai' : 'Jatuh Tempo';
+    byId('due-date').textContent          = doc.dueText;
+    byId('doc-issued').textContent        = doc.issuedAt + ' WIB';
+    byId('doc-foot-issued').textContent   = doc.issuedAt + ' WIB';
+
+    const stInline = byId('doc-status-inline');
+    stInline.textContent = isPaid ? '✔ LUNAS' : '⏳ BELUM BAYAR';
+    stInline.style.color = isPaid ? '#16a34a' : '#e11d48';
+
+    const statusColor = isPaid ? '#16a34a' : '#e11d48';
+    const statusWord = isPaid ? 'Lunas' : 'Belum Bayar';
+    let rowsHtml = `
+      <tr>
+        <td>
+          <strong>Langganan Internet Wi-Fi Bulanan</strong><br>
+          <small style="color:#64748b;">Akun: ${escHtml(doc.name)} (ID ${escHtml(doc.clientId)})</small>
+        </td>
+        <td>${escHtml(doc.period)}</td>
+        <td style="font-weight:700;color:${statusColor};">${statusWord}</td>
+        <td class="num">${escHtml(formatRp(doc.priceRp))}</td>
+      </tr>
+    `;
+    if (doc.dendaRp > 0) {
+      rowsHtml += `
+        <tr>
+          <td>
+            <strong>Tunggakan / Denda Keterlambatan</strong><br>
+            <small style="color:#64748b;">Akumulasi tagihan belum dibayar</small>
+          </td>
+          <td>${escHtml(doc.period)}</td>
+          <td style="font-weight:700;color:#e11d48;">Tunggakan</td>
+          <td class="num">${escHtml(formatRp(doc.dendaRp))}</td>
+        </tr>
+      `;
+    }
+    if (isPaid && doc.voucher) {
+      rowsHtml += `
+        <tr>
+          <td>
+            <strong>Bonus Voucher Hotspot</strong><br>
+            <small style="color:#64748b;">Kode Voucher: <code style="font-weight:800;color:#0f172a;">${escHtml(doc.voucher)}</code></small>
+          </td>
+          <td>${escHtml(doc.period)}</td>
+          <td style="font-weight:700;color:#16a34a;">Aktif</td>
+          <td class="num">Termasuk</td>
+        </tr>
+      `;
+    }
+    byId('inv-items-body').innerHTML = rowsHtml;
+
+    byId('inv-stamp-title').textContent = isPaid ? '✔ PEMBAYARAN LUNAS' : '⏳ MENUNGGU PEMBAYARAN';
+    byId('inv-stamp-sub').textContent = isPaid
+      ? 'Terima kasih, pembayaran Anda telah diterima. Dokumen ini sah sebagai bukti pembayaran.'
+      : `Mohon selesaikan pembayaran via QRIS sebelum ${doc.dueText} agar layanan tetap aktif.`;
+
+    byId('inv-subtotal').textContent    = formatRp(doc.totalRp);
+    byId('doc-total-label').textContent = isPaid ? 'TOTAL DIBAYAR' : 'TOTAL TAGIHAN';
+    byId('queue-comment').textContent   = formatRp(doc.totalRp);
+
+    byId('inv-note-box').innerHTML = isPaid
+      ? `<strong>Catatan:</strong><br>• Status layanan internet Anda <strong>AKTIF</strong>. Simpan file PDF kwitansi ini sebagai bukti pembayaran resmi.<br>• Hubungi admin melalui WhatsApp jika memerlukan bantuan teknis.`
+      : `<strong>Catatan:</strong><br>• Harap menyelesaikan tagihan sebelum tanggal jatuh tempo (<strong>${escHtml(doc.dueText)}</strong>) untuk menghindari isolir otomatis.<br>• Pembayaran diproses otomatis menggunakan <strong>QRIS</strong>.`;
+
+    const pdfBtn = byId('invoice-pdf-button');
+    pdfBtn.textContent = isPaid ? '📥 Download Kwitansi PDF' : '📥 Download Invoice PDF';
+    pdfBtn.className = isPaid ? 'sheet-btn wa' : 'sheet-btn pdf';
+
+    byId('invoice-qris-button').classList.toggle('hidden', isPaid || !doc.queueId);
+  }
+
+  function downloadBillingPdf(doc) {
+    const pageW = 595.28;
+    const pageH = 841.89;
+    const mL = 44.0;
+    const mR = pageW - 44.0;
+    const cW = mR - mL;
+
+    const isPaid     = Boolean(doc.isPaid);
+    const accentFill = isPaid ? '0.09 0.64 0.29' : '0.88 0.11 0.28';
+    const accentSoft = isPaid ? '0.92 0.99 0.94' : '1.00 0.94 0.95';
+    const navyFill   = '0.06 0.11 0.22';
+    const blueFill   = '0.15 0.39 0.92';
+    const softBox    = '0.96 0.97 0.99';
+    const borderCol  = '0.86 0.89 0.93';
+    const textDark   = '0.06 0.09 0.16';
+    const textMuted  = '0.39 0.45 0.55';
+    const white      = '1 1 1';
+    const brandRed   = '0.94 0.27 0.27';
+
+    const parts = [];
+    const pdfRect = (x, y, w, h, fillRgb, strokeRgb, lineW = 0.75) => {
+      if (fillRgb) parts.push(`${fillRgb} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+      if (strokeRgb) parts.push(`${lineW.toFixed(2)} w ${strokeRgb} RG ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`);
+    };
+    const pdfLine = (x1, y1, x2, y2, strokeRgb = borderCol, lineW = 0.75) => {
+      parts.push(`${lineW.toFixed(2)} w ${strokeRgb} RG ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+    };
+    const pdfText = (x, y, txt, size = 10, bold = false, rgb = textDark, align = 'left') => {
+      let tx = x;
+      if (align === 'right') tx -= pdfTextWidth(txt, size, bold);
+      else if (align === 'center') tx -= pdfTextWidth(txt, size, bold) / 2;
+      parts.push(`BT ${bold ? '/F2' : '/F1'} ${size.toFixed(2)} Tf ${rgb} rg ${tx.toFixed(2)} ${y.toFixed(2)} Td (${pdfEsc(txt)}) Tj ET`);
+    };
+
+    pdfRect(0, 722, pageW, 120, navyFill, '');
+    pdfRect(0, 717, pageW, 5, isPaid ? '0.09 0.64 0.29' : blueFill, '');
+
+    pdfText(mL, 796, BRAND_DN, 22, true, brandRed);
+    if (BRAND_NS) pdfText(mL + pdfTextWidth(BRAND_DN, 22, true), 796, BRAND_NS, 22, true, white);
+    pdfText(mL, 774, 'Layanan Internet Wi-Fi & Broadband Cepat', 10, false, '0.78 0.84 0.94');
+    pdfText(mL, 756, 'Koneksi Stabil  |  Dukungan Cepat  |  Billing Otomatis', 8.8, false, '0.62 0.70 0.82');
+
+    pdfText(mR, 798, doc.docTitle, 16, true, white, 'right');
+    pdfText(mR, 779, 'No: ' + doc.docNo, 9.5, false, '0.82 0.88 0.96', 'right');
+
+    const badgeW = 136.0;
+    const badgeH = 22.0;
+    const badgeX = mR - badgeW;
+    const badgeY = 744.0;
+    pdfRect(badgeX, badgeY, badgeW, badgeH, accentFill, '');
+    pdfText(badgeX + badgeW / 2, badgeY + 7.5, doc.statusText, 9.5, true, white, 'center');
+
+    const colGap = 14.0;
+    const halfW = (cW - colGap) / 2.0;
+    const boxY = 588.0;
+    const boxH = 106.0;
+
+    pdfRect(mL, boxY, halfW, boxH, softBox, borderCol, 0.8);
+    pdfText(mL + 14, boxY + 86, isPaid ? 'DITERIMA DARI' : 'DITAGIHKAN KEPADA', 8, true, textMuted);
+    pdfText(mL + 14, boxY + 66, doc.name, 13, true, textDark);
+    pdfText(mL + 14, boxY + 48, 'ID / Target : ' + doc.clientId, 9.5, false, textMuted);
+    pdfText(mL + 14, boxY + 32, 'WhatsApp    : ' + (doc.wa || '-'), 9.5, false, textMuted);
+    pdfText(mL + 14, boxY + 16, 'Kategori    : Pelanggan Bulanan', 9.5, false, textMuted);
+
+    const rx = mL + halfW + colGap;
+    pdfRect(rx, boxY, halfW, boxH, softBox, borderCol, 0.8);
+    pdfText(rx + 14, boxY + 86, 'INFORMASI TAGIHAN', 8, true, textMuted);
+    pdfText(rx + 14, boxY + 66, 'Periode', 9.5, false, textMuted);
+    pdfText(rx + halfW - 14, boxY + 66, doc.period, 9.5, true, textDark, 'right');
+    pdfText(rx + 14, boxY + 48, isPaid ? 'Aktif Sampai' : 'Jatuh Tempo', 9.5, false, textMuted);
+    pdfText(rx + halfW - 14, boxY + 48, doc.dueText, 9.5, true, textDark, 'right');
+    pdfText(rx + 14, boxY + 30, 'Tanggal Cetak', 9.5, false, textMuted);
+    pdfText(rx + halfW - 14, boxY + 30, doc.issuedAt, 9.5, false, textDark, 'right');
+    pdfText(rx + 14, boxY + 12, 'Status Pembayaran', 9.5, false, textMuted);
+    pdfText(rx + halfW - 14, boxY + 12, isPaid ? 'LUNAS' : 'BELUM BAYAR', 9.5, true, accentFill, 'right');
+
+    const tblTop = 562.0;
+    pdfRect(mL, tblTop - 26, cW, 26, navyFill, '');
+    pdfText(mL + 14, tblTop - 16.5, 'DESKRIPSI LAYANAN', 8.5, true, white);
+    pdfText(mL + 275, tblTop - 16.5, 'PERIODE', 8.5, true, white);
+    pdfText(mL + 375, tblTop - 16.5, 'STATUS', 8.5, true, white);
+    pdfText(mR - 14, tblTop - 16.5, 'NOMINAL', 8.5, true, white, 'right');
+
+    const itemRows = [
+      {
+        title: 'Langganan Internet Wi-Fi Bulanan',
+        sub: 'Akun: ' + doc.name + ' (ID ' + doc.clientId + ')',
+        period: doc.period,
+        status: isPaid ? 'Lunas' : 'Belum Bayar',
+        statusColor: accentFill,
+        amount: formatRp(doc.priceRp)
+      }
+    ];
+    if (doc.dendaRp > 0) {
+      itemRows.push({
+        title: 'Tunggakan / Denda Keterlambatan',
+        sub: 'Akumulasi tagihan periode sebelumnya',
+        period: doc.period,
+        status: 'Tunggakan',
+        statusColor: '0.88 0.11 0.28',
+        amount: formatRp(doc.dendaRp)
+      });
+    }
+    if (isPaid && doc.voucher) {
+      itemRows.push({
+        title: 'Bonus Voucher Hotspot',
+        sub: 'Kode Voucher: ' + doc.voucher,
+        period: doc.period,
+        status: 'Aktif',
+        statusColor: '0.09 0.64 0.29',
+        amount: 'Termasuk'
+      });
+    }
+
+    let rowY = tblTop - 26;
+    for (let i = 0; i < itemRows.length; i++) {
+      const r = itemRows[i];
+      rowY -= 46;
+      pdfRect(mL, rowY, cW, 46, white, borderCol, 0.8);
+      pdfText(mL + 14, rowY + 28, r.title, 10.2, true, textDark);
+      pdfText(mL + 14, rowY + 13, r.sub, 8.6, false, textMuted);
+      pdfText(mL + 275, rowY + 20, r.period, 9.2, false, textDark);
+      pdfText(mL + 375, rowY + 20, r.status, 9.2, true, r.statusColor);
+      pdfText(mR - 14, rowY + 20, r.amount, 10.2, true, textDark, 'right');
+    }
+
+    const sumBoxW = 240.0;
+    const sumBoxX = mR - sumBoxW;
+    const sumBoxY = rowY - 102.0;
+
+    pdfRect(mL, sumBoxY + 10, 225, 74, accentSoft, accentFill, 1.4);
+    pdfText(mL + 112.5, sumBoxY + 56, isPaid ? 'PEMBAYARAN LUNAS' : 'MENUNGGU PEMBAYARAN', 11.5, true, accentFill, 'center');
+    pdfText(mL + 112.5, sumBoxY + 38, isPaid ? 'Terima kasih, tagihan Anda telah diterima.' : 'Mohon selesaikan via QRIS sebelum jatuh tempo.', 8.5, false, textMuted, 'center');
+    pdfText(mL + 112.5, sumBoxY + 22, isPaid ? 'Dokumen ini sah sebagai bukti pembayaran.' : 'Jatuh Tempo: ' + doc.dueText, 8.5, true, textDark, 'center');
+
+    const totalFmt = formatRp(doc.totalRp);
+    pdfRect(sumBoxX, sumBoxY + 52, sumBoxW, 32, softBox, borderCol, 0.8);
+    pdfText(sumBoxX + 14, sumBoxY + 64, 'Subtotal', 9.5, false, textMuted);
+    pdfText(sumBoxX + sumBoxW - 14, sumBoxY + 64, totalFmt, 9.5, true, textDark, 'right');
+
+    pdfRect(sumBoxX, sumBoxY + 10, sumBoxW, 42, accentFill, '');
+    pdfText(sumBoxX + 14, sumBoxY + 27, isPaid ? 'TOTAL DIBAYAR' : 'TOTAL TAGIHAN', 9.5, true, white);
+    pdfText(sumBoxX + sumBoxW - 14, sumBoxY + 25, totalFmt, 13.5, true, white, 'right');
+
+    const noteY = sumBoxY - 68.0;
+    pdfRect(mL, noteY, cW, 56, softBox, borderCol, 0.8);
+    pdfText(mL + 14, noteY + 39, 'CATATAN:', 8.5, true, textDark);
+    if (isPaid) {
+      pdfText(mL + 14, noteY + 24, '- Status layanan internet Anda AKTIF. Simpan kwitansi ini sebagai bukti pembayaran resmi.', 8.5, false, textMuted);
+      pdfText(mL + 14, noteY + 11, '- Jika terdapat kendala koneksi, silakan hubungi admin melalui WhatsApp.', 8.5, false, textMuted);
+    } else {
+      pdfText(mL + 14, noteY + 24, '- Harap melakukan pembayaran sebelum tanggal jatuh tempo (' + doc.dueText + ') untuk menghindari isolir otomatis.', 8.5, false, textMuted);
+      pdfText(mL + 14, noteY + 11, '- Pembayaran diproses otomatis menggunakan QRIS melalui portal tagihan KWHotspot.', 8.5, false, textMuted);
+    }
+
+    pdfLine(mL, 74, mR, 74, borderCol, 0.8);
+    pdfText(mL, 56, 'KWHotspot - Sistem Billing Otomatis', 8.5, true, textMuted);
+    pdfText(mR, 56, 'Dicetak pada ' + doc.issuedAt + ' WIB', 8.5, false, textMuted, 'right');
+
+    const stream = parts.join('\n') + '\n';
+    const objs = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+      '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
+      `6 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`
+    ];
+
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (let i = 0; i < objs.length; i++) {
+      offsets.push(pdf.length);
+      pdf += objs[i];
+    }
+
+    const xrefStart = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n`;
+    pdf += '0000000000 65535 f \n';
+    for (let i = 1; i < offsets.length; i++) {
+      pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    }
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+
+    const safeName = pdfAscii(doc.name).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Pelanggan';
+    const fileName = (isPaid ? 'Kwitansi-' : 'Invoice-') + 'KWHotspot-' + safeName + '.pdf';
+
+    try {
+      const blob = new Blob([pdf], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast((isPaid ? 'Kwitansi' : 'Invoice') + ' PDF berhasil diunduh.', 'success');
+    } catch {
+      showToast('Browser tidak mendukung unduhan PDF langsung.', 'error');
+    }
+  }
+
+  /* ==================== RENDER PAKET GRID ==================== */
+  function renderPaketGrid() {
+    const grid = byId('promo-paket-grid');
+    const isBulanan = activePaketTab === 'bulanan';
+    const items = (promoConfig.paket && promoConfig.paket[activePaketTab]) || [];
+
+    byId('promo-paket-heading').textContent = isBulanan ? 'Permintaan Pasang Baru' : 'Beli Voucher QRIS';
+    byId('promo-paket-hint').textContent = isBulanan
+      ? 'Pilih paket Wi-Fi bulanan di bawah untuk mengajukan Permintaan Pasang Baru (PSB).'
+      : 'Pilih voucher hotspot, bayar via QRIS otomatis, kode voucher langsung aktif.';
+
+    if (!items.length) {
+      grid.innerHTML = '<div style="grid-column:1/-1;font-size:12.5px;color:#64748b;text-align:center;padding:14px;">Daftar paket belum tersedia.</div>';
+      return;
+    }
+
+    grid.innerHTML = items.map((p, idx) => {
+      if (isBulanan) {
+        return `
+          <button type="button" class="paket-item bulanan" data-paket-idx="${idx}">
+            <div class="paket-top">
+              <span class="paket-name">🏠 ${escHtml(p.name)}</span>
+              <span class="paket-tag">PSB</span>
+            </div>
+            <span class="paket-val">${escHtml(p.validity || 'Unlimited · 24 Jam')}</span>
+            <div class="paket-price-row">
+              <span class="paket-price">${formatRp(p.amount)}</span>
+              <span class="paket-unit">/bln</span>
+            </div>
+            <span class="paket-cta">🛠️ Pasang Baru</span>
+          </button>
+        `;
+      }
+      const pal = shuffledPalettes[idx % shuffledPalettes.length];
+      const palStyle = `--vc-c1:${pal.c1};--vc-c2:${pal.c2};--vc-soft:${pal.soft};--vc-text:${pal.text};--vc-border:${pal.border};`;
+      return `
+        <button type="button" class="paket-item" style="${palStyle}" data-paket-idx="${idx}">
+          <div class="paket-top">
+            <span class="paket-name">🎫 ${escHtml(p.name)}</span>
+            <span class="paket-tag">QRIS</span>
+          </div>
+          <span class="paket-val">⏱ ${escHtml(p.validity || 'Hotspot')}</span>
+          <div class="paket-price-row">
+            <span class="paket-price">${formatRp(p.amount)}</span>
+            <span class="paket-unit">/vc</span>
+          </div>
+          <span class="paket-cta">${p.id > 0 ? '📱 Beli QRIS' : '💬 Pesan'}</span>
+        </button>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.paket-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = items[Number(btn.dataset.paketIdx)];
+        if (!item) return;
+
+        if (isBulanan) {
+          byId('inst-paket-name').value = item.name || 'Paket Bulanan';
+          byId('inst-paket-price').value = formatRp(item.amount);
+          byId('inst-paket-amount').value = String(Number(item.amount) || 0);
+          byId('inst-banner-name').textContent = item.name || 'Paket Bulanan';
+          byId('inst-banner-val').textContent = item.validity || 'Wi-Fi Rumahan Unlimited · 24 Jam';
+          byId('inst-banner-price').textContent = formatRp(item.amount) + '/bln';
+          openModal(installModal);
+          setTimeout(() => byId('inst-name').focus(), 80);
+          return;
+        }
+
+        if (item.id > 0) {
+          activeQrisMeta = {
+            paketName: item.name || 'Voucher Hotspot',
+            validity: item.validity || '-',
+            amountRp: Number(item.amount) || 0,
+            buyerName: '',
+            buyerWa: '',
+            orderId: ''
+          };
+          byId('buy-paket-id').value = String(item.id);
+          byId('buy-modal-title').textContent = `Beli ${item.name}`;
+          byId('buy-banner-name').textContent = item.name;
+          byId('buy-banner-val').textContent = (item.validity ? `Masa aktif: ${item.validity} · ` : '') + 'Bayar QRIS Otomatis';
+          byId('buy-banner-price').textContent = formatRp(item.amount);
+          openModal(buyModal);
+          setTimeout(() => byId('buy-name').focus(), 80);
+        } else {
+          const msg = `Halo Admin KWHotspot, saya ingin membeli voucher ${item.name} (${formatRp(item.amount)}).`;
+          window.open(`https://wa.me/${ADMIN_WA}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+        }
+      });
+    });
+  }
+
+  /* ==================== VOUCHER TERBIT: PDF, CETAK & SHARE WA ==================== */
+  function buildVoucherPdfBytes(vc) {
+    const pageW = 297.64; // A6 width
+    const pageH = 419.53; // A6 height
+    const m = 22.0;
+    const cW = pageW - (m * 2);
+
+    const navy = VC_TPL.pdf_hd || '0.06 0.11 0.22';
+    const green = VC_TPL.pdf_vc_accent || VC_TPL.pdf_paid || '0.06 0.11 0.22';
+    const softGreen = VC_TPL.pdf_vc_soft || '0.95 0.96 0.98';
+    const softBox = '0.97 0.98 0.99';
+    const border = '0.86 0.89 0.93';
+    const dark = '0.06 0.09 0.16';
+    const muted = '0.39 0.45 0.55';
+    const white = '1 1 1';
+    const hdTitleCol = VC_TPL.pdf_hd_light ? dark : white;
+    const hdSubCol   = VC_TPL.pdf_hd_light ? muted : '0.78 0.84 0.94';
+    const red = VC_TPL.pdf_hd_light ? '0.15 0.39 0.92' : '0.94 0.27 0.27';
+
+    const parts = [];
+    const r = (x, y, w, h, fill, stroke, lw = 0.8) => {
+      if (fill) parts.push(`${fill} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+      if (stroke) parts.push(`${lw.toFixed(2)} w ${stroke} RG ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`);
+    };
+    const l = (x1, y1, x2, y2, stroke = border, lw = 0.7) => {
+      parts.push(`${lw.toFixed(2)} w ${stroke} RG ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+    };
+    const t = (x, y, txt, size = 10, bold = false, rgb = dark, align = 'left') => {
+      let tx = x;
+      if (align === 'right') tx -= pdfTextWidth(txt, size, bold);
+      else if (align === 'center') tx -= pdfTextWidth(txt, size, bold) / 2;
+      parts.push(`BT ${bold ? '/F2' : '/F1'} ${size.toFixed(2)} Tf ${rgb} rg ${tx.toFixed(2)} ${y.toFixed(2)} Td (${pdfEsc(txt)}) Tj ET`);
+    };
+
+    // Header
+    r(0, pageH - 76, pageW, 76, navy, '');
+    r(0, pageH - 80, pageW, 4, green, '');
+    t(m, pageH - 36, BRAND_DN, 18, true, red);
+    if (BRAND_NS) t(m + pdfTextWidth(BRAND_DN, 18, true), pageH - 36, BRAND_NS, 18, true, hdTitleCol);
+    t(m, pageH - 54, VC_TPL.subtitle, 8.5, false, hdSubCol);
+
+    // Code Box
+    t(pageW / 2, pageH - 108, String(VC_TPL.code_label || 'KODE VOUCHER').toUpperCase(), 8.5, true, muted, 'center');
+    r(m, pageH - 166, cW, 48, softGreen, green, 1.5);
+    t(pageW / 2, pageH - 150, vc.code, 22, true, green, 'center');
+
+    // Metadata Card
+    r(m, pageH - 290, cW, 108, softBox, border, 0.8);
+    const rows = [
+      ['Paket', vc.paketName || '-'],
+      ['Masa Aktif', vc.validity || '-'],
+      ['Nominal', vc.amountRp > 0 ? formatRp(vc.amountRp) : '-'],
+      ['Tanggal', vc.issuedAt + ' WIB']
+    ];
+    let ry = pageH - 204;
+    for (let i = 0; i < rows.length; i++) {
+      t(m + 12, ry, rows[i][0], 8.8, false, muted, 'left');
+      t(pageW - m - 12, ry, rows[i][1], 9.2, true, dark, 'right');
+      if (i < rows.length - 1) l(m + 10, ry - 8, pageW - m - 10, ry - 8, border, 0.5);
+      ry -= 24;
+    }
+
+    // Guide
+    r(m, pageH - 354, cW, 48, '1 1 1', border, 0.7);
+    t(pageW / 2, pageH - 324, 'Cara Pakai:', 8.5, true, dark, 'center');
+    t(pageW / 2, pageH - 338, 'Buka ' + HOTSPOT_LOGIN_URL + ' lalu masukkan', 8, false, muted, 'center');
+    t(pageW / 2, pageH - 349, 'kode voucher di atas pada halaman login.', 8, false, muted, 'center');
+
+    // Footer
+    l(m, 38, pageW - m, 38, border, 0.7);
+    t(pageW / 2, 22, BRAND_NAME + ' - Tiket Voucher Elektronik', 7.8, false, muted, 'center');
+
+    const stream = parts.join('\n') + '\n';
+    const objs = [
+      '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+      '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+      '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n',
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n',
+      `6 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`
+    ];
+
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (let i = 0; i < objs.length; i++) {
+      offsets.push(pdf.length);
+      pdf += objs[i];
+    }
+    const xrefStart = pdf.length;
+    pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i < offsets.length; i++) {
+      pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    }
+    pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`;
+    return pdf;
+  }
+
+  function downloadVoucherPdf(vc) {
+    if (!vc || !vc.code) return;
+    const safeCode = pdfAscii(vc.code).replace(/[^A-Za-z0-9_-]+/g, '') || 'Voucher';
+    const fileName = 'Voucher-KWHotspot-' + safeCode + '.pdf';
+    try {
+      const pdf = buildVoucherPdfBytes(vc);
+      const blob = new Blob([pdf], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      showToast('Voucher PDF berhasil diunduh.', 'success');
+    } catch {
+      showToast('Gagal mengunduh Voucher PDF.', 'error');
+    }
+  }
+
+  async function shareVoucherWa(vc) {
+    if (!vc || !vc.code) return;
+    const msg = [
+      `*VOUCHER WI-FI ${BRAND_NAME}*`,
+      '━━━━━━━━━━━━━━━━━━━━',
+      `Kode Voucher : *${vc.code}*`,
+      `Paket        : ${vc.paketName || '-'}`,
+      `Masa Aktif   : ${vc.validity || '-'}`,
+      `Nominal      : ${vc.amountRp > 0 ? formatRp(vc.amountRp) : '-'}`,
+      `Tanggal      : ${vc.issuedAt} WIB`,
+      `Login        : ${HOTSPOT_LOGIN_URL}`,
+      '',
+      `Masukkan kode di atas pada halaman Login Hotspot (${HOTSPOT_LOGIN_URL}).`
+    ].join('\n');
+
+    try {
+      if (navigator.canShare && navigator.share) {
+        const pdf = buildVoucherPdfBytes(vc);
+        const safeCode = pdfAscii(vc.code).replace(/[^A-Za-z0-9_-]+/g, '') || 'Voucher';
+        const file = new File([new Blob([pdf], { type: 'application/pdf' })], 'Voucher-KWHotspot-' + safeCode + '.pdf', { type: 'application/pdf' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ title: 'Voucher KWHotspot ' + vc.code, text: msg, files: [file] });
+          return;
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+
+    let phone = String(vc.buyerWa || '').replace(/\D+/g, '');
+    if (phone.startsWith('0')) phone = '62' + phone.slice(1);
+    const waUrl = phone.length >= 9
+      ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(waUrl, '_blank', 'noopener');
+  }
+
+  function showIssuedVoucherView(code, result) {
+    issuedVoucherData = {
+      code: String(code || '').trim(),
+      paketName: activeQrisMeta.paketName || 'Voucher Wi-Fi',
+      validity: activeQrisMeta.validity || '-',
+      amountRp: Number(result.total ?? activeQrisMeta.amountRp) || 0,
+      buyerName: activeQrisMeta.buyerName || '',
+      buyerWa: activeQrisMeta.buyerWa || '',
+      orderId: String(result.order_id || activeQrisMeta.orderId || ''),
+      issuedAt: formatIssuedWib()
+    };
+
+    byId('qris-voucher-code').textContent = issuedVoucherData.code;
+    byId('vc-meta-paket').textContent     = issuedVoucherData.paketName;
+    byId('vc-meta-valid').textContent     = issuedVoucherData.validity;
+    byId('vc-meta-price').textContent     = issuedVoucherData.amountRp > 0 ? formatRp(issuedVoucherData.amountRp) : '-';
+    byId('vc-meta-date').textContent      = issuedVoucherData.issuedAt;
+    if (byId('vc-foot-tip')) {
+      byId('vc-foot-tip').textContent = resolveVcTip();
+    }
+
+    // Sembunyikan seluruh pane QRIS — tampilkan HANYA kartu voucher yang rapi & pro
+    byId('qris-pending-pane').classList.add('hidden');
+    byId('qris-voucher-pane').classList.remove('hidden');
+  }
+
+  function runThermalPrint(html) {
+    const area = byId('thermal-print-area');
+    if (!area) return;
+    area.innerHTML = html;
+    let st = document.getElementById('thermal-page-style');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'thermal-page-style';
+      document.head.appendChild(st);
+    }
+    st.textContent = '@media print { @page { size: 58mm auto; margin: 0; } }';
+    document.body.classList.remove('print-voucher');
+    document.body.classList.add('print-thermal');
+    const cleanup = () => {
+      document.body.classList.remove('print-thermal');
+      if (st) st.textContent = '';
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+    setTimeout(cleanup, 1200);
+  }
+
+  function printInvoiceThermal(doc) {
+    if (!doc) return;
+    const isPaid = Boolean(doc.paid);
+    runThermalPrint(`
+      <div class="th-center th-title">${escHtml(BRAND_NAME)}</div>
+      <div class="th-center th-sub">${isPaid ? 'KWITANSI PEMBAYARAN' : 'INVOICE TAGIHAN'}</div>
+      <div class="th-center th-badge">${isPaid ? '*** LUNAS ***' : '*** BELUM BAYAR ***'}</div>
+      <div class="th-hr"></div>
+      <div class="th-kv"><span>No</span><span>${escHtml(doc.docNo || '-')}</span></div>
+      <div class="th-kv"><span>Pelanggan</span><span>${escHtml(doc.name || '-')}</span></div>
+      <div class="th-kv"><span>ID / IP</span><span>${escHtml(doc.clientId || doc.host || '-')}</span></div>
+      <div class="th-kv"><span>Periode</span><span>${escHtml(doc.period || '-')}</span></div>
+      <div class="th-kv"><span>${isPaid ? 'Aktif Sampai' : 'Jatuh Tempo'}</span><span>${escHtml(doc.dueDate || '-')}</span></div>
+      <div class="th-kv"><span>Cetak</span><span>${escHtml(doc.issuedAt || '-')}</span></div>
+      <div class="th-hr"></div>
+      <div class="th-kv th-total"><span>${isPaid ? 'TOTAL BAYAR' : 'TOTAL TAGIHAN'}</span><span>${escHtml(formatRp(doc.totalRp))}</span></div>
+      <div class="th-hr"></div>
+      <div class="th-center th-foot">${isPaid ? 'Pembayaran diterima. Layanan AKTIF.' : 'Mohon bayar sebelum jatuh tempo.'}</div>
+      <div class="th-center th-sub">Terima kasih</div>
+    `);
+  }
+
+  function printVoucherThermal(vc) {
+    if (!vc || !vc.code) return;
+    runThermalPrint(`
+      <div class="th-center th-title">${escHtml(BRAND_NAME)}</div>
+      <div class="th-center th-sub">${escHtml(String(VC_TPL.subtitle || 'VOUCHER WI-FI HOTSPOT').toUpperCase())}</div>
+      <div class="th-hr"></div>
+      <div class="th-center th-lbl">${escHtml(String(VC_TPL.code_label || 'KODE VOUCHER').toUpperCase())}</div>
+      <div class="th-center th-code">${escHtml(vc.code)}</div>
+      <div class="th-hr"></div>
+      <div class="th-kv"><span>Paket</span><span>${escHtml(vc.paketName || '-')}</span></div>
+      <div class="th-kv"><span>Masa Aktif</span><span>${escHtml(vc.validity || '-')}</span></div>
+      <div class="th-kv"><span>Nominal</span><span>${escHtml(vc.amountRp > 0 ? formatRp(vc.amountRp) : '-')}</span></div>
+      <div class="th-kv"><span>Tanggal</span><span>${escHtml(vc.issuedAt || '-')}</span></div>
+      <div class="th-hr"></div>
+      <div class="th-center th-foot">Login Hotspot:</div>
+      <div class="th-center th-url">${escHtml(HOTSPOT_LOGIN_URL)}</div>
+      <div class="th-center th-sub">${escHtml(VC_TPL.thermal_footer || 'Terima kasih')}</div>
+    `);
+  }
+
+  /* ==================== QRIS PAYMENT ONLY ==================== */
+  function openQrisModalWithOrder(result, fallbackRp = 0) {
+    const info     = byId('qris-info');
+    const image    = byId('qris-image');
+    const statusEl = byId('qris-status');
+    const amountEl = byId('qris-amount');
+
+    byId('qris-pending-pane').classList.remove('hidden');
+    byId('qris-voucher-pane').classList.add('hidden');
+    issuedVoucherData = null;
+
+    const totalNum = Number(result.total ?? fallbackRp);
+    activeQrisMeta.amountRp = Number.isFinite(totalNum) && totalNum > 0 ? totalNum : activeQrisMeta.amountRp;
+    activeQrisMeta.orderId  = String(result.order_id || '');
+    amountEl.textContent = Number.isFinite(totalNum) && totalNum > 0 ? formatRp(totalNum) : '';
+
+    if (result.qr_image) {
+      image.src = result.qr_image;
+    } else if (result.qr_string) {
+      image.src = 'https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=' + encodeURIComponent(result.qr_string);
+    } else {
+      throw new Error('Format QRIS dari server tidak valid.');
+    }
+
+    image.classList.remove('hidden');
+    info.textContent = 'Pindai QRIS di bawah ini menggunakan m-Banking atau e-Wallet (DANA, OVO, GoPay, ShopeePay).';
+    statusEl.textContent = 'Menunggu pembayaran masuk...';
+
+    if (result.order_id) {
+      pollOrderStatus(result.order_id);
+    }
+  }
+
+  async function startInvoiceQris(queueId, clientId, fallbackRp = 0) {
+    if (!queueId || !clientId) {
+      showToast('Data tagihan belum lengkap.', 'error');
+      return;
+    }
+
+    activeQrisMeta = {
+      paketName: 'Tagihan Bulanan',
+      validity: '30 Hari',
+      amountRp: Number(fallbackRp) || 0,
+      buyerName: (activeModalClient && (activeModalClient.name || activeModalClient.queue_name)) || '',
+      buyerWa: (activeModalClient && (activeModalClient.nowa || activeModalClient.wa)) || '',
+      orderId: ''
+    };
+
+    clearInterval(qrisTimer);
+    closeModal(invoiceModal);
+    openModal(qrisModal);
+
+    byId('qris-pending-pane').classList.remove('hidden');
+    byId('qris-voucher-pane').classList.add('hidden');
+    byId('qris-info').textContent = 'Menyiapkan QRIS pembayaran...';
+    byId('qris-amount').textContent = '';
+    byId('qris-status').textContent = '';
+    byId('qris-image').classList.add('hidden');
+    byId('qris-image').removeAttribute('src');
+
+    try {
+      const result = await requestJson(apiEndpoint('action=pay'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ queue_id: queueId, id: clientId })
+      });
+      openQrisModalWithOrder(result, fallbackRp);
+    } catch (error) {
+      byId('qris-info').textContent = error.message || 'Gagal membuat QRIS pembayaran.';
+    }
+  }
+
+  function pollOrderStatus(orderId) {
+    clearInterval(qrisTimer);
+    const statusEl = byId('qris-status');
+
+    qrisTimer = setInterval(async () => {
+      try {
+        const result = await requestJson(apiEndpoint(`action=status&order_id=${encodeURIComponent(orderId)}`));
+        if (result.paid === true || result.status === 'paid') {
+          clearInterval(qrisTimer);
+          showToast('Pembayaran QRIS berhasil!', 'success');
+
+          if (result.voucher) {
+            showIssuedVoucherView(result.voucher, result);
+          } else {
+            statusEl.textContent = '✅ Pembayaran QRIS berhasil diterima!';
+          }
+
+          if (activeSearchQuery) {
+            runSearch(activeSearchQuery);
+          }
+          if (currentClientData) {
+            detectClientIp();
+          }
+        } else if (result.status === 'expired' || result.status === 'failed') {
+          clearInterval(qrisTimer);
+          statusEl.textContent = result.message || 'QRIS kedaluwarsa atau gagal. Silakan coba lagi.';
+        }
+      } catch {
+        // lanjut polling
+      }
+    }, Number(APP_CFG.poll_ms) || 3500);
+  }
+
+  /* ==================== SEARCH TAGIHAN & VOUCHER ==================== */
+  async function runSearch(query) {
+    const q = String(query || '').trim();
+    const btn = byId('promo-search-btn');
+    const box = byId('promo-search-result');
+    if (!q) return;
+
+    activeSearchQuery = q;
+    btn.disabled = true;
+    box.classList.remove('hidden');
+    box.innerHTML = '<div style="color:#64748b;">Mencari data...</div>';
+
+    try {
+      const res = await requestJson(apiEndpoint(`action=search&q=${encodeURIComponent(q)}`));
+      if (res.kind === 'member') {
+        const isPaid = Boolean(res.paid);
+        box.innerHTML = `
+          <div class="search-result-head">
+            <span class="search-result-name">${escHtml(res.name || '-')} (ID ${escHtml(res.id || '-')})</span>
+            <span class="pill ${isPaid ? 'success' : 'danger'}">${isPaid ? 'LUNAS · KWITANSI' : 'BELUM BAYAR · INVOICE'}</span>
+          </div>
+          <div class="meta-grid" style="margin-bottom:12px;">
+            <div class="meta-item"><span>${isPaid ? 'Total Dibayar' : 'Total Tagihan'}</span><strong>${escHtml(res.tagihan || formatRp(res.tagihan_rp))}</strong></div>
+            <div class="meta-item"><span>${isPaid ? 'Aktif Sampai' : 'Jatuh Tempo'}</span><strong>${escHtml(res.jatuh_tempo || formatDueDate(res.due_date))}</strong></div>
+          </div>
+          <div class="btn-stack">
+            ${!isPaid && res.queue_id ? '<button type="button" class="btn btn-primary" id="btn-search-pay">📱 Bayar Tagihan via QRIS</button>' : ''}
+            <div class="btn-row-2">
+              <button type="button" class="btn btn-outline" id="btn-search-view">
+                ${isPaid ? '🧾 Lihat Kwitansi' : '📄 Lihat Invoice'}
+              </button>
+              <button type="button" class="btn ${isPaid ? 'btn-wa' : 'btn-soft'}" id="btn-search-pdf">
+                ${isPaid ? '📥 Kwitansi PDF' : '📥 Invoice PDF'}
+              </button>
+            </div>
+          </div>
+        `;
+        const payBtn = byId('btn-search-pay');
+        if (payBtn) {
+          payBtn.addEventListener('click', () => startInvoiceQris(res.queue_id, res.id, Number(res.tagihan_rp || 0)));
+        }
+        byId('btn-search-view').addEventListener('click', () => {
+          renderInvoiceSheet(res);
+          openModal(invoiceModal);
+        });
+        byId('btn-search-pdf').addEventListener('click', () => {
+          if (res.invoice_pdf) {
+            window.open(res.invoice_pdf, '_blank', 'noopener');
+            return;
+          }
+          downloadBillingPdf(buildDocFromClient(res));
+        });
+      } else {
+        box.innerHTML = `
+          <div class="search-result-head">
+            <span class="search-result-name">🎫 Voucher: ${escHtml(res.name || q)}</span>
+            <span class="pill primary">${escHtml(res.status_label || 'Ditemukan')}</span>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-item"><span>Paket</span><strong>${escHtml(res.paket || '-')}</strong></div>
+            <div class="meta-item"><span>Aktif Sampai</span><strong>${escHtml(res.aktif_at || '-')}</strong></div>
+          </div>
+        `;
+      }
+    } catch (error) {
+      box.innerHTML = `<div style="color:#dc2626;font-weight:600;">${escHtml(error.message || 'Data tidak ditemukan.')}</div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* ==================== EVENTS ==================== */
+  byId('promo-search-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    runSearch(byId('promo-search-input').value);
+  });
+
+  document.querySelectorAll('.seg-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.seg-tab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      activePaketTab = tab.dataset.paketTab || 'hotspot';
+      renderPaketGrid();
+    });
+  });
+
+  byId('invoice-pdf-button').addEventListener('click', () => {
+    if (!activeModalClient) return;
+    downloadBillingPdf(buildDocFromClient(activeModalClient));
+  });
+
+  byId('invoice-print-button').addEventListener('click', () => {
+    document.body.classList.remove('print-voucher', 'print-thermal');
+    window.print();
+  });
+
+  byId('invoice-thermal-button').addEventListener('click', () => {
+    if (!activeModalClient) return;
+    printInvoiceThermal(buildDocFromClient(activeModalClient));
+  });
+
+  byId('invoice-qris-button').addEventListener('click', () => {
+    if (!activeModalClient) return;
+    const doc = buildDocFromClient(activeModalClient);
+    startInvoiceQris(doc.queueId, doc.clientId, doc.totalRp);
+  });
+
+  byId('btn-open-trouble').addEventListener('click', openTroubleModal);
+
+  document.querySelectorAll('.trouble-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      byId('trb-desc').value = chip.dataset.troubleTpl || '';
+      byId('trb-desc').focus();
+    });
+  });
+
+  async function copyIssuedVoucher() {
+    const code = (issuedVoucherData && issuedVoucherData.code) || byId('qris-voucher-code').textContent.trim();
+    if (!code || code === '-') return;
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('Kode voucher disalin: ' + code, 'success');
+    } catch {
+      showToast('Salin manual kode: ' + code, 'success');
+    }
+  }
+
+  byId('btn-copy-voucher').addEventListener('click', copyIssuedVoucher);
+  byId('qris-voucher-code').addEventListener('click', copyIssuedVoucher);
+  byId('btn-pdf-voucher').addEventListener('click', () => downloadVoucherPdf(issuedVoucherData));
+  byId('btn-print-voucher').addEventListener('click', () => {
+    document.body.classList.remove('print-thermal');
+    document.body.classList.add('print-voucher');
+    const cleanup = () => document.body.classList.remove('print-voucher');
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+    setTimeout(cleanup, 1200);
+  });
+  byId('btn-thermal-voucher').addEventListener('click', () => printVoucherThermal(issuedVoucherData));
+  byId('btn-wa-voucher').addEventListener('click', () => shareVoucherWa(issuedVoucherData));
+
+  if (byId('link-hotspot-login')) {
+    byId('link-hotspot-login').href = HOTSPOT_LOGIN_URL;
+  }
+
+  (function applyBrandUi() {
+    document.title = 'Portal Layanan Wi-Fi — ' + BRAND_NAME;
+    if (byId('brand-logo-text')) {
+      byId('brand-logo-text').innerHTML = `<span class="kw">${escHtml(BRAND_DN)}</span><span class="hs">${escHtml(BRAND_NS)}</span>`;
+    }
+    const darkBrandHtml = `<span style="color:#ef4444;">${escHtml(BRAND_DN)}</span><span style="color:#ffffff;">${escHtml(BRAND_NS)}</span>`;
+    if (byId('inv-brand-logo')) byId('inv-brand-logo').innerHTML = darkBrandHtml;
+    if (byId('vc-brand-logo')) {
+      byId('vc-brand-logo').innerHTML = `<span style="color:${escHtml(VC_TPL.brand_accent)};">${escHtml(BRAND_DN)}</span><span style="color:${escHtml(VC_TPL.hd_text)};">${escHtml(BRAND_NS)}</span>`;
+    }
+    if (byId('vc-ticket-hd')) {
+      byId('vc-ticket-hd').style.background = VC_TPL.hd_bg;
+      byId('vc-ticket-hd').style.color = VC_TPL.hd_text;
+      byId('vc-ticket-hd').style.borderBottomColor = VC_TPL.vc_accent;
+    }
+    if (byId('vc-brand-sub')) {
+      byId('vc-brand-sub').textContent = VC_TPL.subtitle;
+      byId('vc-brand-sub').style.color = VC_TPL.hd_sub;
+    }
+    if (byId('vc-code-lbl')) byId('vc-code-lbl').textContent = VC_TPL.code_label;
+    if (byId('qris-voucher-code')) {
+      byId('qris-voucher-code').style.background = VC_TPL.vc_soft;
+      byId('qris-voucher-code').style.borderColor = VC_TPL.vc_accent;
+      byId('qris-voucher-code').style.color = VC_TPL.vc_accent;
+    }
+    if (byId('footer-info'))    byId('footer-info').textContent  = BRAND_NAME + ' · Layanan 24/7';
+    if (byId('inv-foot-brand')) byId('inv-foot-brand').textContent = BRAND_NAME + ' · Billing Otomatis';
+  })();
+
+  document.querySelectorAll('.modal-close').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = byId(btn.dataset.close);
+      if (target) closeModal(target);
+    });
+  });
+
+  [invoiceModal, buyModal, installModal, troubleModal, qrisModal].forEach((modal) => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal(modal);
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAllModals();
+  });
+
+  // Beli Voucher Hotspot -> QRIS Otomatis
+  byId('buy-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn   = byId('buy-submit-btn');
+    const paket = Number(byId('buy-paket-id').value);
+    const nama  = byId('buy-name').value.trim();
+    const wa    = byId('buy-wa').value.trim();
+
+    if (!nama || wa.length < 8 || !paket) {
+      showToast('Lengkapi Nama dan No. WhatsApp dengan benar.', 'error');
+      return;
+    }
+
+    btn.disabled = true;
+    activeQrisMeta.buyerName = nama;
+    activeQrisMeta.buyerWa   = wa;
+    try {
+      const result = await requestJson(apiEndpoint('action=buy'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ nama, wa, paket })
+      });
+      closeModal(buyModal);
+      openModal(qrisModal);
+      openQrisModalWithOrder(result, activeQrisMeta.amountRp);
+    } catch (error) {
+      showToast(error.message || 'Gagal membuat QRIS pembelian.', 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Permintaan Pasang Baru (PSB) -> Agenda Dashboard Admin + WA
+  byId('install-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn        = byId('install-submit-btn');
+    const paketName  = byId('inst-paket-name').value.trim() || 'Paket Bulanan';
+    const paketPrice = byId('inst-paket-price').value.trim();
+    const paketAmt   = Number(byId('inst-paket-amount').value) || 0;
+    const nama       = byId('inst-name').value.trim();
+    const wa         = byId('inst-wa').value.trim();
+    const alamat     = byId('inst-address').value.trim();
+    const catatan    = byId('inst-note').value.trim();
+
+    if (!nama || wa.length < 8 || !alamat) {
+      showToast('Lengkapi Nama, No. WhatsApp, dan Alamat pemasangan.', 'error');
+      return;
+    }
+
+    btn.disabled = true;
+    let ticketNo = '';
+    try {
+      const res = await requestJson(apiEndpoint('action=ticket'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          type: 'psb',
+          nama,
+          wa,
+          alamat,
+          paket_nama: paketName,
+          paket_harga: paketAmt,
+          catatan,
+          source: 'portal'
+        })
+      });
+      ticketNo = String(res.ticket_no || '');
+    } catch {
+      // Tetap lanjut WA
+    } finally {
+      btn.disabled = false;
+    }
+
+    const lines = [
+      '*ORDER PASANG BARU WI-FI (PSB) — KWHotspot*',
+      '━━━━━━━━━━━━━━━━━━━━'
+    ];
+    if (ticketNo) lines.push(`No. Tiket     : ${ticketNo}`);
+    lines.push(
+      `Paket Pilihan : ${paketName}${paketPrice ? ' (' + paketPrice + '/bulan)' : ''}`,
+      `Nama          : ${nama}`,
+      `No. WhatsApp  : ${wa}`,
+      `Alamat        : ${alamat}`
+    );
+    if (catatan) lines.push(`Catatan       : ${catatan}`);
+    lines.push('', 'Mohon info jadwal pemasangan Wi-Fi baru. Terima kasih!');
+
+    byId('install-form').reset();
+    closeModal(installModal);
+    showToast(
+      ticketNo
+        ? `Order PSB ${ticketNo} masuk Agenda Admin! Membuka WhatsApp...`
+        : 'Membuka WhatsApp untuk mengirim Order Pasang Baru...',
+      'success'
+    );
+    window.open(`https://wa.me/${ADMIN_WA}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener');
+  });
+
+  // Laporan Gangguan / Trouble -> Agenda Dashboard Admin + WA
+  byId('trouble-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn     = byId('trouble-submit-btn');
+    const nama    = byId('trb-name').value.trim();
+    const wa      = byId('trb-wa').value.trim();
+    const alamat  = byId('trb-address').value.trim();
+    const keluhan = byId('trb-desc').value.trim();
+
+    if (!nama || wa.length < 8 || !keluhan) {
+      showToast('Lengkapi Nama, No. WhatsApp, dan Detail Gangguan.', 'error');
+      return;
+    }
+
+    btn.disabled = true;
+    let ticketNo = '';
+    try {
+      const res = await requestJson(apiEndpoint('action=ticket'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          type: 'trouble',
+          nama,
+          wa,
+          alamat,
+          keluhan,
+          source: 'portal'
+        })
+      });
+      ticketNo = String(res.ticket_no || '');
+    } catch {
+      // Tetap lanjut WA
+    } finally {
+      btn.disabled = false;
+    }
+
+    const lines = [
+      '*LAPORAN GANGGUAN / TROUBLE — KWHotspot*',
+      '━━━━━━━━━━━━━━━━━━━━'
+    ];
+    if (ticketNo) lines.push(`No. Tiket  : ${ticketNo}`);
+    lines.push(`Pelanggan  : ${nama}`, `WhatsApp   : ${wa}`);
+    if (alamat) lines.push(`Alamat/ID  : ${alamat}`);
+    lines.push(`Keluhan    : ${keluhan}`, '', 'Mohon dibantu pengecekan koneksi. Terima kasih!');
+
+    byId('trouble-form').reset();
+    closeModal(troubleModal);
+    showToast(
+      ticketNo
+        ? `Laporan ${ticketNo} masuk Agenda Trouble Admin! Membuka WhatsApp...`
+        : 'Membuka WhatsApp untuk mengirim laporan gangguan...',
+      'success'
+    );
+    window.open(`https://wa.me/${ADMIN_WA}?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener');
+  });
+
+  /* ==================== AUTO DETEKSI IP DALAM PARENT ==================== */
+  function setHeaderPill(text, tone) {
+    const pill = byId('header-pill');
+    pill.className = `pill ${tone}`;
+    byId('header-pill-text').textContent = text;
+  }
+
+  function showLoadingView() {
+    viewLoading.classList.remove('hidden');
+    viewIsolir.classList.add('hidden');
+    viewPromo.classList.add('hidden');
+    setHeaderPill('Memeriksa...', 'primary');
+  }
+
+  function showPromoView() {
+    viewLoading.classList.add('hidden');
+    viewIsolir.classList.add('hidden');
+    viewPromo.classList.remove('hidden');
+    byId('btn-back-mybill').classList.toggle('hidden', !currentClientData);
+    setHeaderPill('QRIS Otomatis', 'success');
+    byId('footer-info').textContent = 'KWHotspot · Layanan 24/7';
+  }
+
+  function showIsolirView(data) {
+    viewLoading.classList.add('hidden');
+    viewPromo.classList.add('hidden');
+    viewIsolir.classList.remove('hidden');
+    byId('btn-back-mybill').classList.add('hidden');
+
+    const status = String(data.status || '').trim().toLowerCase();
+    const isPaid = status === 'l' || status === 'lunas' || status === 'paid';
+    const doc = buildDocFromClient(data);
+
+    renderInvoiceSheet(data);
+
+    byId('summary-total').textContent  = doc.totalRp > 0 ? formatRp(doc.totalRp) : '-';
+    byId('summary-name').textContent   = doc.name;
+    byId('summary-id-due').textContent = `${doc.clientId} · ${doc.dueText}`;
+    byId('footer-info').textContent    = `ID Perangkat: ${doc.clientId}`;
+
+    const iconEl     = byId('main-status-icon');
+    const titleEl    = byId('status-title');
+    const descEl     = byId('status-desc');
+    const sumBadge   = byId('summary-badge');
+    const qrisBtn    = byId('btn-pay-qris-direct');
+    const pdfMainBtn = byId('btn-download-pdf-main');
+    const checkBtn   = byId('check-button');
+    const isolirPdf  = byId('btn-isolir-pdf');
+
+    if (isPaid) {
+      iconEl.className = 'status-badge-ico success';
+      iconEl.textContent = '✅';
+      titleEl.textContent = 'Tagihan Lunas';
+      descEl.textContent = 'Terima kasih, pembayaran Anda sudah diterima dan koneksi internet aktif normal. Unduh kwitansi resmi Anda di bawah ini.';
+      setHeaderPill('Aktif · Lunas', 'success');
+      sumBadge.className = 'pill success';
+      sumBadge.textContent = 'LUNAS';
+      byId('summary-label').textContent = 'Total Dibayar';
+      byId('summary-due-label').textContent = 'ID / Aktif Sampai';
+      checkBtn.textContent = '🧾 Lihat Kwitansi';
+      isolirPdf.textContent = '📥 Kwitansi PDF';
+      qrisBtn.classList.add('hidden');
+      pdfMainBtn.classList.remove('hidden');
+    } else {
+      qrisBtn.classList.remove('hidden');
+      pdfMainBtn.classList.add('hidden');
+      sumBadge.className = 'pill danger';
+      sumBadge.textContent = 'BELUM DIBAYAR';
+      byId('summary-label').textContent = 'Total Tagihan';
+      byId('summary-due-label').textContent = 'ID / Jatuh Tempo';
+      checkBtn.textContent = '📄 Lihat Invoice';
+      isolirPdf.textContent = '📥 Invoice PDF';
+
+      if (status === 'n') {
+        iconEl.className = 'status-badge-ico primary';
+        iconEl.textContent = '🧾';
+        titleEl.textContent = 'Pengingat Tagihan';
+        descEl.textContent = 'Tagihan bulanan Anda sudah jatuh tempo. Silakan lakukan pembayaran langsung melalui QRIS otomatis.';
+        setHeaderPill('Pengingat Tagihan', 'primary');
+      } else if (status === 'i') {
+        iconEl.className = 'status-badge-ico warning';
+        iconEl.textContent = '⚠️';
+        titleEl.textContent = 'Koneksi Dibatasi (Isolir)';
+        descEl.textContent = 'Akses internet sementara dibatasi karena tagihan belum diselesaikan. Bayar QRIS agar langsung aktif otomatis.';
+        setHeaderPill('Isolir Sementara', 'warning');
+      } else if (status === 'b') {
+        iconEl.className = 'status-badge-ico';
+        iconEl.textContent = '🔒';
+        titleEl.textContent = 'Akses Internet Dinonaktifkan';
+        descEl.textContent = 'Layanan sementara diblokir. Selesaikan pembayaran melalui QRIS otomatis untuk mengaktifkan kembali Wi-Fi Anda.';
+        setHeaderPill('Diblokir', 'danger');
+      } else {
+        iconEl.className = 'status-badge-ico warning';
+        iconEl.textContent = '📌';
+        titleEl.textContent = 'Tagihan Belum Dibayar';
+        descEl.textContent = 'Silakan cek rincian invoice Anda dan lakukan pembayaran langsung via QRIS otomatis.';
+        setHeaderPill('Menunggu Bayar', 'warning');
+      }
+    }
+  }
+
+  async function detectClientIp() {
+    const params = new URLSearchParams(window.location.search);
+    const forcedMode = params.get('mode');
+    const initialQ = params.get('q');
+
+    if (forcedMode === 'promo' || initialQ) {
+      showPromoView();
+      if (initialQ) {
+        byId('promo-search-input').value = initialQ;
+        runSearch(initialQ);
+      }
+      return;
+    }
+
+    showLoadingView();
+    try {
+      const data = await requestJson(PPP_URL);
+      const status = String(data.status ?? '').trim().toLowerCase();
+      if (data && data.found === true && status !== '') {
+        currentClientData = data;
+        showIsolirView(data);
+        return;
+      }
+      currentClientData = null;
+      showPromoView();
+    } catch {
+      // Di luar parent / bukan IP pelanggan bulanan -> langsung tampilkan Portal Promo
+      currentClientData = null;
+      showPromoView();
+    }
+  }
+
+  function openTroubleModal() {
+    if (currentClientData) {
+      const nm = currentClientData.queue_name || '';
+      const cid = currentClientData.ip || currentClientData.ip_suffix || '';
+      if (!byId('trb-name').value && nm) {
+        byId('trb-name').value = cid ? `${nm} (ID ${cid})` : nm;
+      }
+      if (!byId('trb-wa').value && currentClientData.wa) {
+        byId('trb-wa').value = currentClientData.wa;
+      }
+    }
+    openModal(troubleModal);
+    setTimeout(() => byId('trb-desc').focus(), 80);
+  }
+
+  byId('check-button').addEventListener('click', () => {
+    if (currentClientData) renderInvoiceSheet(currentClientData);
+    openModal(invoiceModal);
+  });
+
+  byId('btn-pay-qris-direct').addEventListener('click', () => {
+    if (!currentClientData) return;
+    const doc = buildDocFromClient(currentClientData);
+    startInvoiceQris(doc.queueId, doc.clientId, doc.totalRp);
+  });
+
+  byId('btn-download-pdf-main').addEventListener('click', () => {
+    if (!currentClientData) return;
+    if (currentClientData.invoice_pdf) {
+      window.open(currentClientData.invoice_pdf, '_blank', 'noopener');
+      return;
+    }
+    downloadBillingPdf(buildDocFromClient(currentClientData));
+  });
+
+  byId('btn-isolir-pdf').addEventListener('click', () => {
+    if (!currentClientData) return;
+    downloadBillingPdf(buildDocFromClient(currentClientData));
+  });
+
+  byId('btn-isolir-trouble').addEventListener('click', openTroubleModal);
+  byId('btn-open-promo-from-isolir').addEventListener('click', showPromoView);
+  byId('btn-back-mybill').addEventListener('click', () => {
+    if (currentClientData) showIsolirView(currentClientData);
+  });
+
+  // Terapkan Icon, Logo Brand & Banner Promo Kustom dari Studio Media
+  let bannerCarouselTimer = null;
+  function applyPortalMedia(mediaObj) {
+    const m = mediaObj && typeof mediaObj === 'object' ? mediaObj : (APP_CFG.media || {});
+    if (m.favicon) {
+      let fav = document.querySelector('link[rel="icon"]');
+      if (!fav) {
+        fav = document.createElement('link');
+        fav.rel = 'icon';
+        document.head.appendChild(fav);
+      }
+      fav.href = m.favicon;
+    }
+    if (m.logo) {
+      const mark = document.querySelector('.brand-mark');
+      if (mark) {
+        mark.style.background = 'transparent';
+        mark.style.boxShadow = 'none';
+        mark.innerHTML = `<img src="${escHtml(m.logo)}" alt="${escHtml(APP_CFG.brand_name || 'Logo')}">`;
+      }
+    }
+
+    const carousel = byId('portal-banner-carousel');
+    const heroBox  = byId('portal-hero-banner');
+    const banners  = Array.isArray(m.banners) ? m.banners.filter((b) => b && b.image) : [];
+    const mode     = String(m.hero_mode || 'both');
+    const autoplay = Math.max(0, Number(m.autoplay ?? 5));
+
+    clearInterval(bannerCarouselTimer);
+    if (!carousel || !heroBox) return;
+
+    if (!banners.length) {
+      carousel.classList.add('hidden');
+      heroBox.classList.remove('hidden');
+      heroBox.style.backgroundImage = '';
+      return;
+    }
+
+    if (mode === 'overlay') {
+      carousel.classList.add('hidden');
+      heroBox.classList.remove('hidden');
+      const imgUrl = String(banners[0].image).replace(/'/g, '%27');
+      heroBox.style.backgroundImage = `linear-gradient(135deg, rgba(15,23,42,.74) 0%, rgba(30,58,138,.62) 60%, rgba(37,99,235,.55) 100%), url('${imgUrl}')`;
+      heroBox.style.backgroundSize = 'cover';
+      heroBox.style.backgroundPosition = 'center';
+      return;
+    }
+
+    heroBox.style.backgroundImage = '';
+    heroBox.classList.toggle('hidden', mode === 'replace');
+    carousel.classList.remove('hidden');
+
+    let idx = 0;
+    const slidesHtml = banners.map((b) => {
+      const tagOpen  = b.link ? `<a class="media-slide" href="${escHtml(b.link)}" target="_blank" rel="noopener noreferrer">` : '<div class="media-slide">';
+      const tagClose = b.link ? '</a>' : '</div>';
+      const cap = (b.title || b.subtitle)
+        ? `<div class="media-slide-cap">${b.title ? `<strong>${escHtml(b.title)}</strong>` : ''}${b.subtitle ? `<span>${escHtml(b.subtitle)}</span>` : ''}</div>`
+        : '';
+      return `${tagOpen}<img src="${escHtml(b.image)}" alt="${escHtml(b.title || 'Banner Promo')}" loading="lazy">${cap}${tagClose}`;
+    }).join('');
+
+    const navHtml = banners.length > 1
+      ? `<button type="button" class="media-nav-btn prev" id="bnr-prev" aria-label="Sebelumnya">‹</button>
+         <button type="button" class="media-nav-btn next" id="bnr-next" aria-label="Berikutnya">›</button>
+         <div class="media-dots">${banners.map((_, i) => `<button type="button" class="media-dot ${i === 0 ? 'active' : ''}" data-bdot="${i}" aria-label="Slide ${i + 1}"></button>`).join('')}</div>`
+      : '';
+
+    carousel.innerHTML = `<div class="media-carousel-track" id="bnr-track">${slidesHtml}</div>${navHtml}`;
+
+    const track = byId('bnr-track');
+    const dots  = carousel.querySelectorAll('.media-dot');
+    const go = (next) => {
+      idx = (next + banners.length) % banners.length;
+      if (track) track.style.transform = `translateX(-${idx * 100}%)`;
+      dots.forEach((d, i) => d.classList.toggle('active', i === idx));
+    };
+
+    byId('bnr-prev')?.addEventListener('click', () => go(idx - 1));
+    byId('bnr-next')?.addEventListener('click', () => go(idx + 1));
+    dots.forEach((d) => d.addEventListener('click', () => go(Number(d.dataset.bdot) || 0)));
+
+    if (banners.length > 1 && autoplay > 0) {
+      bannerCarouselTimer = setInterval(() => go(idx + 1), autoplay * 1000);
+    }
+  }
+
+  // Muat paket terbaru dari server jika belum tersedia di APP_CONFIG
+  async function loadConfigFallback() {
+    if (APP_CFG.paket && Array.isArray(APP_CFG.paket.hotspot) && APP_CFG.paket.hotspot.length) {
+      return;
+    }
+    try {
+      const cfg = await requestJson(apiEndpoint('action=config'));
+      if (cfg && cfg.media) {
+        applyPortalMedia(cfg.media);
+      }
+      if (cfg && cfg.paket) {
+        promoConfig = {
+          qris: cfg.qris !== false,
+          paket: {
+            hotspot: Array.isArray(cfg.paket.hotspot) && cfg.paket.hotspot.length ? cfg.paket.hotspot : FALLBACK_PAKET.hotspot,
+            bulanan: Array.isArray(cfg.paket.bulanan) && cfg.paket.bulanan.length ? cfg.paket.bulanan : FALLBACK_PAKET.bulanan
+          }
+        };
+        renderPaketGrid();
+      }
+    } catch {
+      // Pakai fallback
+    }
+  }
+
+  applyPortalMedia(APP_CFG.media);
+  renderPaketGrid();
+  loadConfigFallback();
+  detectClientIp();
+})();
+</script>
+</body>
+</html>

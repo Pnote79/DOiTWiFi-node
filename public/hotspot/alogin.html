@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+	<title>Login Sukses - {{BRAND_PLAIN}}</title>
+	<meta charset="utf-8">
+	<meta content="IE=edge" http-equiv="X-UA-Compatible">
+	<meta name="theme-color" content="#004E7D">
+	<meta content="width=device-width, initial-scale=1" name="viewport">
+	<meta http-equiv="refresh" content="2; url=$(link-redirect)">
+	<meta content="no-cache" http-equiv="pragma">
+	<meta content="-1" http-equiv="expires">
+	<link href="favicon.png" rel="shortcut icon" type="image/png">
+<style>
+.loading{cursor:pointer;font-size:.8em;color:#fff;font-weight:700;width:6em;height:6em;line-height:6em;text-align:center;position:fixed;left:50%;top:35%;margin-left:-3em;margin-top:-3em;border-radius:100%;border:2px solid #00d8ff;box-shadow:0 0 0 0 #17262b,0 0 2px 3px #00d8ff,0 0 4px 25px #17262b,0 0 1px 32px #17262b,0 0 32px 25px #00d8ff,0 0 32px 25px #17262b;animation:pulse 1.4s linear infinite;transition:all .3s ease}
+.loading:before{box-sizing:border-box;content:"";border-radius:100%;animation:rotate .45s linear infinite;position:absolute;left:50%;top:50%;width:5.25em;height:5.25em;margin-left:-2.6em;margin-top:-2.6em;border-top:1px solid #3bff00;border-bottom:1px solid #ff3f00}
+.loading.ok{border-color:#3bff00;box-shadow:0 0 10px 0 #3bff00;animation:none}
+.loading.ok:before{border-color:#3bff00;opacity:0}
+@keyframes rotate{0%{transform:rotate(0deg)}100%{transform:rotate(360deg)}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #17262b,0 0 2px 3px #00d8ff,0 0 1px 32px #17262b,0 0 32px 25px #00d8ff}50%{box-shadow:0 0 1px 32px #17262b,0 0 32px 25px #00d8ff,0 0 1px 64px #17262b,0 0 60px 25px #00d8ff}100%{box-shadow:0 0 0 0 #17262b,0 0 2px 3px #00d8ff,0 0 1px 32px #17262b,0 0 32px 25px #00d8ff}}
+body,html{background:#17262b;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center;padding:1em;margin:0}
+.msg{position:fixed;left:0;right:0;top:56%;padding:0 16px;font-size:14px;color:#cbd5e1}
+.msg a{color:#38bdf8;font-weight:700;text-decoration:none}
+</style>
+</head>
+<body onLoad="startClock()">
+<b class="loading" id="ld">Connecting</b>
+<div class="msg">
+	<div>Login berhasil ke <strong>{{BRAND_PLAIN}}</strong>!</div>
+	<div style="margin-top:8px;"><a href="status.html">Buka Halaman Status</a></div>
+</div>
+<script>
+function startClock() {
+	var ld = document.getElementById('ld');
+	setTimeout(function () {
+		if (ld) { ld.className = 'loading ok'; ld.textContent = 'OK'; }
+	}, 900);
+	var target = '$(link-redirect)';
+	if (!target || target.indexOf('$(') >= 0) {
+		target = 'status.html';
+	}
+	setTimeout(function () {
+		window.location.href = target;
+	}, 1800);
+}
+</script>
+</body>
+</html>

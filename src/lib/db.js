@@ -1,0 +1,556 @@
+'use strict';
+
+/**
+ * Unified SQLite3 Adapter for DOiTWiFi-node using Node 22 built-in `node:sqlite`.
+ * Manages:
+ *  - storage/app.sqlite   (users, mikrotik_devices, profiles, topup_logs, app_settings,
+ *                          agenda_tickets, seller_voucher_logs, seller_billing_logs)
+ *  - storage/order.sqlite (orders — with atomic claim + 15-min auto-expire sweep)
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const { hashPassword, nowDateTime, makeSlug } = require('./utils');
+const RouterOSAPI = require('./routeros');
+
+const STORAGE_DIR = process.env.STORAGE_DIR || path.join(__dirname, '..', '..', 'storage');
+const APP_DB_PATH = process.env.APP_DB_PATH || path.join(STORAGE_DIR, 'app.sqlite');
+const ORDER_DB_PATH = process.env.ORDER_DB_PATH || path.join(STORAGE_DIR, 'order.sqlite');
+
+function openSqlite(filePath) {
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(filePath);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  return db;
+}
+
+class Store {
+  constructor() {
+    this._app = null;
+    this._orders = null;
+  }
+
+  init() {
+    this.app();
+    this.orders();
+  }
+
+  app() {
+    if (this._app) return this._app;
+    const db = openSqlite(APP_DB_PATH);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        username      TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role          TEXT NOT NULL DEFAULT 'seller',
+        phone         TEXT NOT NULL DEFAULT '',
+        email         TEXT NOT NULL DEFAULT '',
+        telegram      TEXT NOT NULL DEFAULT '',
+        chat_id       TEXT NOT NULL DEFAULT '',
+        balance       INTEGER NOT NULL DEFAULT 0,
+        is_active     INTEGER NOT NULL DEFAULT 1,
+        router_id     INTEGER DEFAULT NULL,
+        is_superadmin INTEGER NOT NULL DEFAULT 0,
+        created_at    DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS mikrotik_devices (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        name            TEXT NOT NULL DEFAULT '',
+        slug            TEXT NOT NULL DEFAULT '',
+        host            TEXT NOT NULL DEFAULT '',
+        port            INTEGER NOT NULL DEFAULT 8728,
+        username        TEXT NOT NULL DEFAULT '',
+        password        TEXT NOT NULL DEFAULT '',
+        hotspot_dns     TEXT NOT NULL DEFAULT '',
+        mt_dns          TEXT NOT NULL DEFAULT '',
+        acs_url         TEXT NOT NULL DEFAULT '',
+        queue_parent    TEXT NOT NULL DEFAULT '3.PPPOE-STATIC',
+        hotspot_profile TEXT NOT NULL DEFAULT '',
+        wa_admin        TEXT NOT NULL DEFAULT '',
+        qris_static     TEXT NOT NULL DEFAULT '',
+        notes           TEXT NOT NULL DEFAULT '',
+        tg_bot_token    TEXT NOT NULL DEFAULT '',
+        tg_chat_id      TEXT NOT NULL DEFAULT '',
+        wa_bot_url      TEXT NOT NULL DEFAULT '',
+        wa_bot_token    TEXT NOT NULL DEFAULT '',
+        admin_email     TEXT NOT NULL DEFAULT '',
+        is_active       INTEGER NOT NULL DEFAULT 1,
+        created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS profiles (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        legacy_id      INTEGER,
+        type           TEXT NOT NULL DEFAULT 'hotspot',
+        name           TEXT NOT NULL,
+        profile        TEXT NOT NULL,
+        validity       TEXT NOT NULL DEFAULT '',
+        amount         INTEGER NOT NULL DEFAULT 0,
+        margin         INTEGER NOT NULL DEFAULT 0,
+        quantity       INTEGER NOT NULL DEFAULT 1,
+        length         INTEGER NOT NULL DEFAULT 4,
+        limit_bytes    TEXT NOT NULL DEFAULT '',
+        comment_prefix TEXT NOT NULL DEFAULT '',
+        p_simple       TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE IF NOT EXISTS topup_logs (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id       INTEGER,
+        seller_name   TEXT NOT NULL DEFAULT '',
+        amount        INTEGER NOT NULL DEFAULT 0,
+        balance_after INTEGER NOT NULL DEFAULT 0,
+        message       TEXT NOT NULL DEFAULT '',
+        is_read       INTEGER NOT NULL DEFAULT 0,
+        created_at    DATETIME NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS app_settings (
+        "key"      TEXT PRIMARY KEY,
+        "value"    TEXT NOT NULL DEFAULT '',
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS agenda_tickets (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_no      TEXT NOT NULL UNIQUE,
+        type           TEXT NOT NULL DEFAULT 'psb',
+        status         TEXT NOT NULL DEFAULT 'baru',
+        customer_name  TEXT NOT NULL DEFAULT '',
+        phone          TEXT NOT NULL DEFAULT '',
+        address        TEXT NOT NULL DEFAULT '',
+        package_name   TEXT NOT NULL DEFAULT '',
+        package_amount INTEGER NOT NULL DEFAULT 0,
+        description    TEXT NOT NULL DEFAULT '',
+        technician     TEXT NOT NULL DEFAULT '',
+        schedule_date  TEXT NOT NULL DEFAULT '',
+        source         TEXT NOT NULL DEFAULT 'web',
+        router_id      INTEGER NOT NULL DEFAULT 0,
+        notes          TEXT NOT NULL DEFAULT '',
+        created_at     DATETIME NOT NULL,
+        updated_at     DATETIME NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS seller_voucher_logs (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id        INTEGER NOT NULL,
+        seller_name    TEXT NOT NULL DEFAULT '',
+        profile_id     INTEGER NOT NULL DEFAULT 0,
+        profile_name   TEXT NOT NULL DEFAULT '',
+        profile_code   TEXT NOT NULL DEFAULT '',
+        voucher_code   TEXT NOT NULL DEFAULT '',
+        sell_price     INTEGER NOT NULL DEFAULT 0,
+        cost_price     INTEGER NOT NULL DEFAULT 0,
+        profit         INTEGER NOT NULL DEFAULT 0,
+        balance_before INTEGER NOT NULL DEFAULT 0,
+        balance_after  INTEGER NOT NULL DEFAULT 0,
+        limit_bytes    INTEGER NOT NULL DEFAULT 0,
+        validity       TEXT NOT NULL DEFAULT '',
+        created_at     DATETIME NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS seller_billing_logs (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id       INTEGER NOT NULL,
+        seller_name   TEXT NOT NULL DEFAULT '',
+        queue_id      TEXT NOT NULL DEFAULT '',
+        customer_name TEXT NOT NULL DEFAULT '',
+        customer_ip   TEXT NOT NULL DEFAULT '',
+        customer_wa   TEXT NOT NULL DEFAULT '',
+        amount_rp     INTEGER NOT NULL DEFAULT 0,
+        voucher       TEXT NOT NULL DEFAULT '',
+        due_date      TEXT NOT NULL DEFAULT '',
+        invoice_url   TEXT NOT NULL DEFAULT '',
+        router_id     INTEGER NOT NULL DEFAULT 0,
+        created_at    DATETIME NOT NULL
+      );
+    `);
+
+    // Lightweight column migrations for existing app.sqlite databases
+    const safeAlter = (sql) => { try { db.exec(sql); } catch {} };
+    for (const col of [
+      "ALTER TABLE mikrotik_devices ADD COLUMN slug TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN wa_admin TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN qris_static TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN notes TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN tg_bot_token TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN tg_chat_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN wa_bot_url TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN wa_bot_token TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE mikrotik_devices ADD COLUMN admin_email TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE users ADD COLUMN router_id INTEGER DEFAULT NULL",
+      "ALTER TABLE users ADD COLUMN is_superadmin INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE agenda_tickets ADD COLUMN router_id INTEGER NOT NULL DEFAULT 0",
+    ]) safeAlter(col);
+
+    // Ensure at least 1 admin exists if completely empty
+    const uCnt = Number(db.prepare('SELECT COUNT(*) AS c FROM users').get().c);
+    if (uCnt === 0) {
+      db.prepare(
+        `INSERT INTO users (username, password_hash, role, phone, balance, is_active, is_superadmin)
+         VALUES ('admin', ?, 'admin', '-', 0, 1, 1)`
+      ).run(hashPassword('admin'));
+    } else {
+      const saCnt = Number(db.prepare("SELECT COUNT(*) AS c FROM users WHERE role='admin' AND is_superadmin=1").get().c);
+      if (saCnt === 0) {
+        const first = db.prepare("SELECT id FROM users WHERE role='admin' ORDER BY id ASC LIMIT 1").get();
+        if (first) db.prepare('UPDATE users SET is_superadmin=1 WHERE id=?').run(first.id);
+      }
+    }
+
+    // Ensure router slugs populated
+    const missingSlugs = db.prepare("SELECT id, name, hotspot_dns FROM mikrotik_devices WHERE TRIM(COALESCE(slug, '')) = ''").all();
+    for (const r of missingSlugs) {
+      let slug = makeSlug(r.hotspot_dns || r.name, r.id);
+      const dup = db.prepare('SELECT COUNT(*) AS c FROM mikrotik_devices WHERE slug = ? AND id != ?').get(slug, r.id);
+      if (Number(dup.c) > 0) slug += `-${r.id}`;
+      db.prepare('UPDATE mikrotik_devices SET slug = ? WHERE id = ?').run(slug, r.id);
+    }
+
+    this._app = db;
+    return db;
+  }
+
+  orders() {
+    if (this._orders) return this._orders;
+    const db = openSqlite(ORDER_DB_PATH);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS orders (
+        order_id        TEXT PRIMARY KEY,
+        kind            TEXT NOT NULL DEFAULT 'invoice',
+        queue_id        TEXT NOT NULL DEFAULT '',
+        target          TEXT NOT NULL DEFAULT '',
+        client_id       TEXT NOT NULL DEFAULT '',
+        client_name     TEXT NOT NULL DEFAULT '',
+        nowa            TEXT NOT NULL DEFAULT '',
+        price           TEXT NOT NULL DEFAULT '',
+        paket_id        TEXT NOT NULL DEFAULT '',
+        jenis           TEXT NOT NULL DEFAULT '',
+        total           INTEGER NOT NULL DEFAULT 0,
+        paid_amount     INTEGER NOT NULL DEFAULT 0,
+        due_date        TEXT NOT NULL DEFAULT '',
+        status          TEXT NOT NULL DEFAULT 'pending',
+        gateway         TEXT NOT NULL DEFAULT '',
+        qr_string       TEXT NOT NULL DEFAULT '',
+        qr_image        TEXT NOT NULL DEFAULT '',
+        voucher         TEXT NOT NULL DEFAULT '',
+        expires_at      TEXT NOT NULL DEFAULT '',
+        created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        paid_at         DATETIME,
+        settle_source   TEXT NOT NULL DEFAULT '',
+        error           TEXT NOT NULL DEFAULT '',
+        tg_pending_msgs TEXT NOT NULL DEFAULT '',
+        router_id       INTEGER NOT NULL DEFAULT 0,
+        router_slug     TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS idx_orders_status_total_expires ON orders(status, total, expires_at);
+      CREATE INDEX IF NOT EXISTS idx_orders_voucher_status ON orders(voucher, status);
+    `);
+
+    const safeAlter = (sql) => { try { db.exec(sql); } catch {} };
+    for (const col of [
+      "ALTER TABLE orders ADD COLUMN jenis TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN settle_source TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN error TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN tg_pending_msgs TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE orders ADD COLUMN router_id INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE orders ADD COLUMN router_slug TEXT NOT NULL DEFAULT ''",
+    ]) safeAlter(col);
+
+    this._orders = db;
+    return db;
+  }
+
+  // ==================== APP SETTINGS ====================
+
+  getAllSettings() {
+    const rows = this.app().prepare('SELECT "key", "value" FROM app_settings').all();
+    const out = {};
+    for (const r of rows) out[r.key] = String(r.value ?? '');
+    return out;
+  }
+
+  getSetting(key, def = '') {
+    const row = this.app().prepare('SELECT "value" FROM app_settings WHERE "key" = ? LIMIT 1').get(key);
+    return row ? String(row.value) : def;
+  }
+
+  setSetting(key, value) {
+    this.app()
+      .prepare(
+        `INSERT INTO app_settings ("key", "value", updated_at) VALUES (?, ?, ?)
+         ON CONFLICT("key") DO UPDATE SET "value" = excluded."value", updated_at = excluded.updated_at`
+      )
+      .run(key, String(value ?? ''), nowDateTime());
+  }
+
+  // ==================== ROUTERS (MULTI-TENANT) ====================
+
+  listRouters() {
+    return this.app().prepare('SELECT * FROM mikrotik_devices ORDER BY is_active DESC, id ASC').all();
+  }
+
+  findRouterById(id) {
+    if (!id || Number(id) <= 0) return null;
+    return this.app().prepare('SELECT * FROM mikrotik_devices WHERE id = ? LIMIT 1').get(Number(id)) || null;
+  }
+
+  findRouterBySlug(slug) {
+    const s = String(slug || '').trim().toLowerCase();
+    if (!s) return null;
+    return this.app().prepare('SELECT * FROM mikrotik_devices WHERE LOWER(slug) = ? LIMIT 1').get(s) || null;
+  }
+
+  resolveActiveRouter(req = null) {
+    if (req && req.query) {
+      if (req.query.r) {
+        const bySlug = this.findRouterBySlug(req.query.r);
+        if (bySlug) return bySlug;
+      }
+      if (req.query.router) {
+        const byId = this.findRouterById(req.query.router);
+        if (byId) return byId;
+      }
+    }
+    if (req && req.session) {
+      const rid = Number(req.session.active_router_id || req.session.assigned_router_id || 0);
+      if (rid > 0) {
+        const r = this.findRouterById(rid);
+        if (r) return r;
+      }
+    }
+    return (
+      this.app().prepare('SELECT * FROM mikrotik_devices WHERE is_active = 1 ORDER BY id ASC LIMIT 1').get() ||
+      this.app().prepare('SELECT * FROM mikrotik_devices ORDER BY id ASC LIMIT 1').get() ||
+      {}
+    );
+  }
+
+  async connectRouter(routerOrReq = null, timeoutMs = 5000) {
+    const r = routerOrReq && routerOrReq.host !== undefined ? routerOrReq : this.resolveActiveRouter(routerOrReq);
+    if (!r || !r.host) return null;
+    const api = new RouterOSAPI({ port: Number(r.port) || 8728, timeout: timeoutMs });
+    const ok = await api.connect(r.host, r.username, r.password, Number(r.port) || 8728);
+    return ok ? api : null;
+  }
+
+  // ==================== PROFILES / PAKET ====================
+
+  getPakets(type = null) {
+    if (type) {
+      return this.app()
+        .prepare('SELECT * FROM profiles WHERE type = ? ORDER BY amount ASC, name ASC')
+        .all(type);
+    }
+    return this.app().prepare('SELECT * FROM profiles ORDER BY type ASC, amount ASC, name ASC').all();
+  }
+
+  getPaketById(id) {
+    return this.app().prepare('SELECT * FROM profiles WHERE id = ? LIMIT 1').get(Number(id)) || null;
+  }
+
+  // ==================== USERS ====================
+
+  findUserByUsername(username) {
+    return (
+      this.app()
+        .prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1')
+        .get(String(username || '').trim()) || null
+    );
+  }
+
+  findUserById(id) {
+    return this.app().prepare('SELECT * FROM users WHERE id = ? LIMIT 1').get(Number(id)) || null;
+  }
+
+  findUserByChatId(chatId) {
+    return this.app().prepare('SELECT * FROM users WHERE chat_id = ? LIMIT 1').get(String(chatId)) || null;
+  }
+
+  // ==================== ORDERS (order.sqlite) ====================
+
+  orderCreate(data) {
+    const cols = [
+      'order_id', 'kind', 'queue_id', 'target', 'client_id', 'client_name', 'nowa',
+      'price', 'paket_id', 'jenis', 'total', 'paid_amount', 'due_date', 'status',
+      'gateway', 'qr_string', 'qr_image', 'voucher', 'expires_at', 'settle_source',
+      'error', 'tg_pending_msgs', 'router_id', 'router_slug',
+    ];
+    const now = nowDateTime();
+    const present = cols.filter((c) => data[c] !== undefined);
+    const allCols = [...present, 'created_at', 'updated_at'];
+    const vals = [...present.map((c) => data[c]), now, now];
+    const placeholders = allCols.map(() => '?').join(', ');
+    this.orders()
+      .prepare(`INSERT INTO orders (${allCols.map((c) => `"${c}"`).join(', ')}) VALUES (${placeholders})`)
+      .run(...vals);
+    return this.orderFindById(data.order_id);
+  }
+
+  orderFindById(orderId) {
+    return this.orders().prepare('SELECT * FROM orders WHERE order_id = ? LIMIT 1').get(String(orderId)) || null;
+  }
+
+  orderUpdate(orderId, fields) {
+    const allowed = new Set([
+      'kind', 'queue_id', 'target', 'client_id', 'client_name', 'nowa', 'price',
+      'paket_id', 'jenis', 'total', 'paid_amount', 'due_date', 'status', 'gateway',
+      'qr_string', 'qr_image', 'voucher', 'expires_at', 'paid_at', 'settle_source',
+      'error', 'tg_pending_msgs', 'router_id', 'router_slug',
+    ]);
+    const keys = Object.keys(fields).filter((k) => allowed.has(k));
+    if (keys.length === 0) return false;
+    const setSql = [...keys.map((k) => `"${k}" = ?`), '"updated_at" = ?'].join(', ');
+    const vals = [...keys.map((k) => fields[k]), nowDateTime(), String(orderId)];
+    const info = this.orders().prepare(`UPDATE orders SET ${setSql} WHERE order_id = ?`).run(...vals);
+    return info.changes > 0;
+  }
+
+  orderClaimForSettlement(orderId) {
+    const db = this.orders();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const info = db
+        .prepare("UPDATE orders SET status = 'processing', updated_at = ? WHERE order_id = ? AND LOWER(status) = 'pending'")
+        .run(nowDateTime(), String(orderId));
+      if (info.changes !== 1) {
+        db.exec('ROLLBACK');
+        return null;
+      }
+      const row = db.prepare('SELECT * FROM orders WHERE order_id = ? LIMIT 1').get(String(orderId));
+      db.exec('COMMIT');
+      return row || null;
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch {}
+      throw err;
+    }
+  }
+
+  orderReleaseClaim(orderId, reason = '') {
+    this.orderUpdate(orderId, { status: 'pending', error: String(reason).slice(0, 300) });
+  }
+
+  orderSweepExpired(maxPendingSeconds = 900) {
+    const db = this.orders();
+    const maxSec = Math.max(60, maxPendingSeconds);
+    const nowMs = Date.now();
+    const nowWib = nowDateTime();
+    const rows = db
+      .prepare("SELECT order_id, status, created_at, updated_at, expires_at, tg_pending_msgs FROM orders WHERE LOWER(status) IN ('pending', 'processing')")
+      .all();
+
+    const expired = [];
+    for (const r of rows) {
+      const st = String(r.status || '').toLowerCase();
+      const parseTs = (s) => {
+        if (!s) return NaN;
+        const str = String(s).trim();
+        return Date.parse(str.includes('T') ? str : str.replace(' ', 'T') + '+07:00');
+      };
+      const creMs = parseTs(r.created_at);
+      const updMs = parseTs(r.updated_at);
+      const expMs = parseTs(r.expires_at);
+
+      let isDue = false;
+      if (st === 'pending') {
+        let deadline = Number.isNaN(creMs) ? null : creMs + maxSec * 1000;
+        if (!Number.isNaN(expMs)) deadline = deadline !== null ? Math.min(deadline, expMs) : expMs;
+        if (deadline !== null && nowMs >= deadline) isDue = true;
+      } else if (st === 'processing') {
+        const ref = !Number.isNaN(updMs) ? updMs : creMs;
+        if (!Number.isNaN(ref) && nowMs - ref >= maxSec * 1000) isDue = true;
+      }
+      if (isDue) expired.push(r);
+    }
+
+    const upd = db.prepare(
+      `UPDATE orders SET status = 'expired', error = CASE WHEN error = '' THEN ? ELSE error END, updated_at = ?
+       WHERE order_id = ? AND LOWER(status) IN ('pending', 'processing')`
+    );
+    for (const r of expired) {
+      const reason = String(r.status).toLowerCase() === 'processing' ? 'processing_timeout_15m' : 'expired_15m';
+      upd.run(reason, nowWib, r.order_id);
+    }
+    return expired;
+  }
+
+  orderFindPendingByAmount(amount) {
+    if (!amount || amount <= 0) return null;
+    this.orderSweepExpired(900);
+    return (
+      this.orders()
+        .prepare("SELECT * FROM orders WHERE LOWER(status) = 'pending' AND total = ? ORDER BY created_at ASC LIMIT 1")
+        .get(Number(amount)) || null
+    );
+  }
+
+  // ==================== AGENDA & DEPOSIT TICKETS ====================
+
+  agendaSummaryCounts(routerId = 0) {
+    const db = this.app();
+    const where = routerId > 0 ? ' AND (router_id = ? OR router_id = 0)' : '';
+    const params = routerId > 0 ? [routerId] : [];
+    const rows = db
+      .prepare(`SELECT type, status, COUNT(*) AS c FROM agenda_tickets WHERE status IN ('baru','proses')${where} GROUP BY type, status`)
+      .all(...params);
+    const out = { psb_open: 0, trouble_open: 0, deposit_open: 0, psb_baru: 0, trouble_baru: 0, deposit_baru: 0, open_total: 0 };
+    for (const r of rows) {
+      const c = Number(r.c) || 0;
+      if (r.type === 'psb') { out.psb_open += c; if (r.status === 'baru') out.psb_baru += c; }
+      else if (r.type === 'trouble') { out.trouble_open += c; if (r.status === 'baru') out.trouble_baru += c; }
+      else if (r.type === 'deposit') { out.deposit_open += c; if (r.status === 'baru') out.deposit_baru += c; }
+      out.open_total += c;
+    }
+    return out;
+  }
+
+  agendaListTickets({ status = 'aktif', type = '', routerId = 0, limit = 50 } = {}) {
+    let sql = 'SELECT * FROM agenda_tickets WHERE 1=1';
+    const params = [];
+    if (status === 'aktif') sql += " AND status IN ('baru','proses')";
+    else if (status && status !== 'all') { sql += ' AND status = ?'; params.push(status); }
+    if (type) { sql += ' AND type = ?'; params.push(type); }
+    if (routerId > 0) { sql += ' AND (router_id = ? OR router_id = 0)'; params.push(routerId); }
+    sql += ` ORDER BY id DESC LIMIT ${Math.min(200, Number(limit) || 50)}`;
+    return this.app().prepare(sql).all(...params);
+  }
+
+  agendaCreateTicket(data) {
+    const prefix = data.type === 'trouble' ? 'TRB' : data.type === 'deposit' ? 'DEP' : 'PSB';
+    const ticketNo = `${prefix}-${nowDateTime().replace(/[- :]/g, '').slice(2, 12)}-${crypto.randomInt(100, 999)}`;
+    const now = nowDateTime();
+    const info = this.app()
+      .prepare(
+        `INSERT INTO agenda_tickets
+         (ticket_no, type, status, customer_name, phone, address, package_name, package_amount, description, technician, schedule_date, source, router_id, notes, created_at, updated_at)
+         VALUES (?, ?, 'baru', ?, ?, ?, ?, ?, ?, '', ?, ?, ?, '', ?, ?)`
+      )
+      .run(
+        ticketNo,
+        data.type || 'psb',
+        data.customer_name || '',
+        data.phone || '',
+        data.address || '',
+        data.package_name || '',
+        Number(data.package_amount) || 0,
+        data.description || '',
+        data.schedule_date || '',
+        data.source || 'web',
+        Number(data.router_id) || 0,
+        now,
+        now
+      );
+    return this.app().prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  close() {
+    if (this._app) { try { this._app.close(); } catch {} this._app = null; }
+    if (this._orders) { try { this._orders.close(); } catch {} this._orders = null; }
+  }
+}
+
+module.exports = new Store();

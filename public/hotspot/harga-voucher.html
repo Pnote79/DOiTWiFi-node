@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <title>Harga Voucher - {{BRAND_PLAIN}}</title>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<meta name="theme-color" content="#004E7D">
+	<link rel="shortcut icon" type="image/png" href="favicon.png"/>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="bg-home">
+<div class="container">
+	<header class="main-header">
+		<div class="top-border"></div>
+		<h1 class="appbar-title shine">HARGA VOUCHER {{BRAND_PLAIN}}</h1>
+	</header>
+<hr class="separator separator--line" />
+<main>
+	<div id="hargaList">
+		<div class="box" style="color:#fff;font-size:14px;">Memuat daftar paket voucher...</div>
+	</div>
+	<button class="btn btn-full birumuda" onclick="location.href = 'login.html';">&#8635; Kembali Login &amp; Beli QRIS</button>
+</main>
+<footer>
+	<div class="copy">Copyright &copy; <script type="text/javascript">document.write(new Date().getFullYear());</script> <a class="login" href="{{PORTAL_URL}}" id="login">{{BRAND_PLAIN}}</a></div>
+</footer>
+</div>
+<script>
+(function () {
+	var api = "{{API_ENDPOINT}}";
+	if (!api || api.indexOf("{{") >= 0) api = "/shop/api.php";
+	var url = api + (api.indexOf("?") >= 0 ? "&" : "?") + "action=get_paket&jenis=hotspot";
+	var box = document.getElementById("hargaList");
+	function esc(s) { return String(s || "").replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+	fetch(url, { headers: { Accept: "application/json" } })
+		.then(function (r) { return r.json(); })
+		.then(function (list) {
+			if (!Array.isArray(list) || !list.length) throw new Error("empty");
+			var html = "";
+			list.forEach(function (p) {
+				var rp = "Rp " + Number(p.amount || 0).toLocaleString("id-ID");
+				html += '<div class="stats">'
+					+ '<div><strong>&#127915; Paket</strong> ' + esc(p.name) + '</div>'
+					+ '<div><strong>&#9203; AKTIF</strong> ' + esc(p.validity || p.masa_aktif || 'Hotspot') + '</div>'
+					+ '<div><strong>&#128176; HARGA</strong> ' + rp + '</div>'
+					+ '</div>';
+			});
+			box.innerHTML = html;
+		})
+		.catch(function () {
+			box.innerHTML = '<div class="box" style="color:#fff;font-size:14px;">Silakan buka halaman <b>Login</b> untuk melihat daftar paket &amp; beli via QRIS, atau hubungi WA <a href="https://wa.me/{{WA_DIGITS}}" style="color:#fde047;"><b>{{WA_DISPLAY}}</b></a>.</div>';
+		});
+})();
+</script>
+</body>
+</html>

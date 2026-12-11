@@ -1,0 +1,358 @@
+:root,
+:root[data-theme="light"] {
+    --th-bg: #f1f5f9;
+    --th-card: #ffffff;
+    --th-card2: #f8fafc;
+    --th-head: #f8fafc;
+    --th-text: #0f172a;
+    --th-muted: #64748b;
+    --th-border: #e2e8f0;
+    --th-accent: #2563eb;
+    --th-accent2: #0ea5e9;
+    --th-shadow: 0 6px 20px rgba(15, 23, 42, .06);
+    --bg-body: var(--th-bg);
+    --bg-card: var(--th-card);
+    --bg-card-2: var(--th-card2);
+    --bg-header: var(--th-head);
+    --bg-log: var(--th-card);
+    --text-main: var(--th-text);
+    --text-muted: var(--th-muted);
+    --border-color: var(--th-border);
+    --border: var(--th-border);
+    --input-bg: #ffffff;
+    --bg: var(--th-bg);
+    --card: var(--th-card);
+    --ink: var(--th-text);
+    --muted: var(--th-muted);
+    --pri: var(--th-accent);
+    --blue: var(--th-accent);
+    --accent: var(--th-accent);
+    --shadow: var(--th-shadow);
+}
+
+:root[data-theme="dark"] {
+    --th-bg: #0b1120;
+    --th-card: #111827;
+    --th-card2: #1e293b;
+    --th-head: #162032;
+    --th-text: #f1f5f9;
+    --th-muted: #94a3b8;
+    --th-border: #263248;
+    --th-accent: #3b82f6;
+    --th-accent2: #38bdf8;
+    --th-shadow: 0 10px 28px rgba(0, 0, 0, .45);
+    --bg-body: var(--th-bg);
+    --bg-card: var(--th-card);
+    --bg-card-2: var(--th-card2);
+    --bg-header: var(--th-head);
+    --bg-log: #060a14;
+    --text-main: var(--th-text);
+    --text-muted: var(--th-muted);
+    --border-color: var(--th-border);
+    --border: var(--th-border);
+    --input-bg: #0f172a;
+    --bg: var(--th-bg);
+    --card: var(--th-card);
+    --ink: var(--th-text);
+    --muted: var(--th-muted);
+    --pri: var(--th-accent);
+    --blue: #60a5fa;
+    --accent: #60a5fa;
+    --shadow: var(--th-shadow);
+}
+
+:root[data-theme="ocean"] {
+    --th-bg: #07192f;
+    --th-card: #0c2440;
+    --th-card2: #123154;
+    --th-head: #0f2b4b;
+    --th-text: #e6f4ff;
+    --th-muted: #8fb8d8;
+    --th-border: #1d426c;
+    --th-accent: #06b6d4;
+    --th-accent2: #38bdf8;
+    --th-shadow: 0 10px 28px rgba(2, 12, 27, .5);
+    --bg-body: var(--th-bg);
+    --bg-card: var(--th-card);
+    --bg-card-2: var(--th-card2);
+    --bg-header: var(--th-head);
+    --bg-log: #051120;
+    --text-main: var(--th-text);
+    --text-muted: var(--th-muted);
+    --border-color: var(--th-border);
+    --border: var(--th-border);
+    --input-bg: #081c33;
+    --bg: var(--th-bg);
+    --card: var(--th-card);
+    --ink: var(--th-text);
+    --muted: var(--th-muted);
+    --pri: var(--th-accent);
+    --blue: #38bdf8;
+    --accent: #22d3ee;
+    --shadow: var(--th-shadow);
+}
+
+:root[data-theme="emerald"] {
+    --th-bg: #071c17;
+    --th-card: #0d2821;
+    --th-card2: #14372e;
+    --th-head: #103028;
+    --th-text: #ecfdf5;
+    --th-muted: #86c7b4;
+    --th-border: #1f4d40;
+    --th-accent: #10b981;
+    --th-accent2: #34d399;
+    --th-shadow: 0 10px 28px rgba(2, 18, 14, .5);
+    --bg-body: var(--th-bg);
+    --bg-card: var(--th-card);
+    --bg-card-2: var(--th-card2);
+    --bg-header: var(--th-head);
+    --bg-log: #04120f;
+    --text-main: var(--th-text);
+    --text-muted: var(--th-muted);
+    --border-color: var(--th-border);
+    --border: var(--th-border);
+    --input-bg: #08201a;
+    --bg: var(--th-bg);
+    --card: var(--th-card);
+    --ink: var(--th-text);
+    --muted: var(--th-muted);
+    --pri: var(--th-accent);
+    --blue: #34d399;
+    --accent: #10b981;
+    --shadow: var(--th-shadow);
+}
+
+:root[data-theme="royal"] {
+    --th-bg: #130f26;
+    --th-card: #1d1738;
+    --th-card2: #28204d;
+    --th-head: #231c44;
+    --th-text: #f5f3ff;
+    --th-muted: #b2a7d9;
+    --th-border: #382e66;
+    --th-accent: #8b5cf6;
+    --th-accent2: #c084fc;
+    --th-shadow: 0 10px 28px rgba(8, 5, 22, .55);
+    --bg-body: var(--th-bg);
+    --bg-card: var(--th-card);
+    --bg-card-2: var(--th-card2);
+    --bg-header: var(--th-head);
+    --bg-log: #0b0818;
+    --text-main: var(--th-text);
+    --text-muted: var(--th-muted);
+    --border-color: var(--th-border);
+    --border: var(--th-border);
+    --input-bg: #16112d;
+    --bg: var(--th-bg);
+    --card: var(--th-card);
+    --ink: var(--th-text);
+    --muted: var(--th-muted);
+    --pri: var(--th-accent);
+    --blue: #a78bfa;
+    --accent: #a78bfa;
+    --shadow: var(--th-shadow);
+}
+
+/* Penyelarasan komponen Bootstrap & input pada tema gelap/berwarna */
+:root[data-theme="dark"] .bg-white,
+:root[data-theme="ocean"] .bg-white,
+:root[data-theme="emerald"] .bg-white,
+:root[data-theme="royal"] .bg-white,
+:root[data-theme="dark"] .bg-light,
+:root[data-theme="ocean"] .bg-light,
+:root[data-theme="emerald"] .bg-light,
+:root[data-theme="royal"] .bg-light {
+    background-color: var(--th-card) !important;
+    color: var(--th-text) !important;
+}
+
+:root[data-theme="dark"] .table,
+:root[data-theme="ocean"] .table,
+:root[data-theme="emerald"] .table,
+:root[data-theme="royal"] .table {
+    color: var(--th-text);
+}
+
+:root[data-theme="dark"] .table td,
+:root[data-theme="dark"] .table th,
+:root[data-theme="ocean"] .table td,
+:root[data-theme="ocean"] .table th,
+:root[data-theme="emerald"] .table td,
+:root[data-theme="emerald"] .table th,
+:root[data-theme="royal"] .table td,
+:root[data-theme="royal"] .table th {
+    border-color: var(--th-border);
+}
+
+:root[data-theme="dark"] .thead-light th,
+:root[data-theme="ocean"] .thead-light th,
+:root[data-theme="emerald"] .thead-light th,
+:root[data-theme="royal"] .thead-light th {
+    background-color: var(--th-head) !important;
+    color: var(--th-muted) !important;
+    border-color: var(--th-border) !important;
+}
+
+:root[data-theme="dark"] .form-control,
+:root[data-theme="ocean"] .form-control,
+:root[data-theme="emerald"] .form-control,
+:root[data-theme="royal"] .form-control,
+:root[data-theme="dark"] .modal-content,
+:root[data-theme="ocean"] .modal-content,
+:root[data-theme="emerald"] .modal-content,
+:root[data-theme="royal"] .modal-content {
+    background-color: var(--th-card2);
+    color: var(--th-text);
+    border-color: var(--th-border);
+}
+
+:root[data-theme="dark"] .text-dark,
+:root[data-theme="ocean"] .text-dark,
+:root[data-theme="emerald"] .text-dark,
+:root[data-theme="royal"] .text-dark {
+    color: var(--th-text) !important;
+}
+
+:root[data-theme="dark"] .text-muted,
+:root[data-theme="ocean"] .text-muted,
+:root[data-theme="emerald"] .text-muted,
+:root[data-theme="royal"] .text-muted {
+    color: var(--th-muted) !important;
+}
+
+/* Switcher Tema Ringan (5 Dot) */
+.doit-theme-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 999px;
+    background: var(--th-card2);
+    border: 1px solid var(--th-border);
+}
+.doit-theme-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    padding: 0;
+    cursor: pointer;
+    transition: transform .12s ease, border-color .12s ease;
+    outline: none;
+}
+.doit-theme-dot:hover { transform: scale(1.15); }
+.doit-theme-dot.active {
+    border-color: #facc15;
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, .35);
+    transform: scale(1.1);
+}
+.doit-theme-dot[data-th="light"]   { background: linear-gradient(135deg, #f8fafc, #cbd5e1); }
+.doit-theme-dot[data-th="dark"]    { background: linear-gradient(135deg, #0f172a, #334155); }
+.doit-theme-dot[data-th="ocean"]   { background: linear-gradient(135deg, #0c2440, #06b6d4); }
+.doit-theme-dot[data-th="emerald"] { background: linear-gradient(135deg, #0d2821, #10b981); }
+.doit-theme-dot[data-th="royal"]   { background: linear-gradient(135deg, #1d1738, #8b5cf6); }
+
+/* Penyatuan penuh variabel CSS seluruh modul admin ke 5 tema global */
+:root[data-theme] body,
+:root[data-theme] body.light,
+:root[data-theme] body.dark {
+    --bg-body: var(--th-bg);
+    --bg-card: var(--th-card);
+    --bg-card-2: var(--th-card2);
+    --bg-header: var(--th-head);
+    --text-main: var(--th-text);
+    --text-muted: var(--th-muted);
+    --border-color: var(--th-border);
+    --border: var(--th-border);
+    --accent: var(--th-accent);
+    --shadow: var(--th-shadow);
+
+    --hs-bg: var(--th-bg);
+    --hs-card: var(--th-card);
+    --hs-soft: var(--th-card2);
+    --hs-text: var(--th-text);
+    --hs-muted: var(--th-muted);
+    --hs-border: var(--th-border);
+    --hs-shadow: var(--th-shadow);
+
+    --mk-bg: var(--th-bg);
+    --mk-card: var(--th-card);
+    --mk-soft: var(--th-card2);
+    --mk-text: var(--th-text);
+    --mk-muted: var(--th-muted);
+    --mk-border: var(--th-border);
+    --mk-shadow: var(--th-shadow);
+
+    --py-bg: var(--th-bg);
+    --py-card: var(--th-card);
+    --py-soft: var(--th-card2);
+    --py-text: var(--th-text);
+    --py-muted: var(--th-muted);
+    --py-border: var(--th-border);
+    --py-shadow: var(--th-shadow);
+
+    --inc-bg: var(--th-bg);
+    --inc-card: var(--th-card);
+    --inc-soft: var(--th-card2);
+    --inc-text: var(--th-text);
+    --inc-muted: var(--th-muted);
+    --inc-border: var(--th-border);
+    --inc-shadow: var(--th-shadow);
+
+    --sl-bg: var(--th-bg);
+    --sl-card: var(--th-card);
+    --sl-soft: var(--th-card2);
+    --sl-text: var(--th-text);
+    --sl-muted: var(--th-muted);
+    --sl-border: var(--th-border);
+    --sl-shadow: var(--th-shadow);
+
+    background-color: var(--th-bg);
+    color: var(--th-text);
+}
+
+:root[data-theme="dark"] .card,
+:root[data-theme="ocean"] .card,
+:root[data-theme="emerald"] .card,
+:root[data-theme="royal"] .card,
+:root[data-theme="dark"] .alert-light,
+:root[data-theme="ocean"] .alert-light,
+:root[data-theme="emerald"] .alert-light,
+:root[data-theme="royal"] .alert-light {
+    background-color: var(--th-card) !important;
+    color: var(--th-text) !important;
+    border-color: var(--th-border) !important;
+}
+
+:root[data-theme="dark"] .modal-header,
+:root[data-theme="ocean"] .modal-header,
+:root[data-theme="emerald"] .modal-header,
+:root[data-theme="royal"] .modal-header,
+:root[data-theme="dark"] .modal-footer,
+:root[data-theme="ocean"] .modal-footer,
+:root[data-theme="emerald"] .modal-footer,
+:root[data-theme="royal"] .modal-footer {
+    border-color: var(--th-border);
+}
+
+:root[data-theme="dark"] .close,
+:root[data-theme="ocean"] .close,
+:root[data-theme="emerald"] .close,
+:root[data-theme="royal"] .close {
+    color: var(--th-text);
+    text-shadow: none;
+}
+
+/* Ruang aman tombol menu ☰ pada halaman tanpa sticky topbar di layar HP */
+@media (max-width: 991.98px) {
+    .ag-wrap,
+    .bkp-wrap,
+    .upd-wrap,
+    .rt-wrap,
+    .me-wrap,
+    .tk-wrap,
+    .about-card {
+        padding-top: 56px !important;
+    }
+}

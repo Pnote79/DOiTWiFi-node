@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f8ff">
+
+    <title>Login Hotspot - {{BRAND_PLAIN}}</title>
+
+    <link rel="shortcut icon" type="image/png" href="favicon.png">
+    <link rel="stylesheet" href="css/app.css">
+
+    <script>
+        window.HOTSPOT_CONFIG = {
+            brandName: "{{BRAND_PLAIN}}",
+            routerSlug: "{{ROUTER_SLUG}}",
+            mtDns: "{{MT_DNS}}",
+            apiEndpoint: "{{API_ENDPOINT}}",
+            portalUrl: "{{PORTAL_URL}}",
+            waDigits: "{{WA_DIGITS}}",
+            waDisplay: "{{WA_DISPLAY}}"
+        };
+    </script>
+    <script src="js/app.js" defer></script>
+</head>
+
+<body>
+<div class="container">
+    <header class="main-header">
+        <div class="hero-inner">
+            <div class="logo-text">
+                <span class="wifi-icon" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                        <path d="M256 416a32 32 0 1 0 32 32 32 32 0 0 0-32-32Zm0-128a160 160 0 0 0-113.14 46.86l22.63 22.63a128 128 0 0 1 181 0l22.63-22.63A160 160 0 0 0 256 288Zm0-128a288 288 0 0 0-203.14 84.86l22.63 22.63a256 256 0 0 1 360.94 0l22.63-22.63A288 288 0 0 0 256 160Z"/>
+                    </svg>
+                </span>
+                <span class="logo-kw">{{BRAND_A}}</span><span class="logo-hotspot">{{BRAND_B}}</span>
+            </div>
+            <p class="tagline">Internet Cepat &amp; Stabil · {{MT_DNS}}</p>
+        </div>
+    </header>
+
+    <div class="brTop"></div>
+
+    <main>
+        <div class="login-container">
+            <div id="Info-atas" class="Info-atas">
+                <p>Masukkan kode voucher</p>
+            </div>
+
+            <div class="login-box">
+                <form
+                    id="hotspotLoginForm"
+                    name="login"
+                    class="login-form"
+                    action="$(link-login-only)"
+                    method="post"
+                    target="_self"
+                    onsubmit="return kodevoucher() &amp;&amp; (typeof doChapLogin === 'function' ? doChapLogin() : true);"
+                >
+                    <div class="login-left clearfix">
+                        <input type="hidden" name="dst" value="$(link-orig)">
+                        <input type="hidden" name="popup" value="false">
+
+                        <label for="username" class="userIcon">
+                            <i>&#127903;</i>
+                        </label>
+
+                        <input
+                            id="username"
+                            name="username"
+                            type="text"
+                            autocomplete="off"
+                            required
+                            placeholder="Kode Voucher"
+                        >
+
+                        <div id="hidpass">
+                            <label for="password" class="passIcon">&#128272;</label>
+                            <input
+                                id="password"
+                                class="password"
+                                name="password"
+                                type="hidden"
+                                autocomplete="off"
+                                placeholder="Password"
+                            >
+                        </div>
+                    </div>
+
+                    <div class="login-right">
+                        <button id="submit" type="submit">
+                            <span>LOGIN</span>
+                        </button>
+                    </div>
+                </form>
+
+                <div class="Info-bawah">
+                    <div id="Info-bawah1">
+                        <h3>
+                            LAYANAN, TAGIHAN &amp; PEMASANGAN WIFI HUBUNGI
+                            <br>
+                            <a href="https://wa.me/{{WA_DIGITS}}" target="_blank" rel="noopener">
+                                {{WA_DISPLAY}}
+                            </a>
+                            &nbsp;&middot;&nbsp;
+                            <a href="{{PORTAL_URL}}" target="_blank" rel="noopener">
+                                Portal Tagihan / PSB
+                            </a>
+                        </h3>
+                        {{BRAND_PLAIN}}
+                    </div>
+                </div>
+
+                $(if error)
+                <div id="infoError" class="infoError"></div>
+                <script>
+                    (function () {
+                        var error = "$(error)";
+                        var infoError = document.getElementById("infoError");
+
+                        var error1 = "user $(username) has reached uptime limit";
+                        var error2 = "user $(username) has reached traffic limit";
+                        var error3 = "no valid profile found";
+                        var error4 = "invalid username or password";
+                        var error5 = "user &lt;$(username)&gt; not found";
+                        var error6 = "simultaneous session limit reached";
+                        var error7 = "no more sessions are allowed for user $(username)";
+                        var error8 = "user $(username) is not allowed to log in from this MAC address";
+
+                        if (error === error1 || error === error2 || error === error3) {
+                            window.location.href = "expired.html";
+                        } else if (error === error4) {
+                            window.location.href = "invalid.html";
+                        } else if (error === error5) {
+                            infoError.textContent = "Member atau Voucher Tidak Ditemukan";
+                        } else if (error === error6 || error === error7 || error === error8) {
+                            window.location.href = "not-allowed.html";
+                        } else {
+                            infoError.textContent = error;
+                        }
+                    })();
+                </script>
+                $(endif)
+            </div>
+        </div>
+
+        <div class="box">
+            <section class="paket-section">
+                <h2 class="paket-heading">Beli Voucher Dengan QRIS</h2>
+                <div class="paket-grid" id="paket-grid">
+                    <p class="paket-loading">Memuat paket...</p>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <footer>
+        <div class="copy">
+            Copyright &copy;
+            <script>document.write(new Date().getFullYear());</script>
+            <strong>{{BRAND_PLAIN}}</strong> ·
+            <a class="login" href="{{PORTAL_URL}}" id="login">Portal Layanan</a>
+        </div>
+    </footer>
+</div>
+
+$(if chap-id)
+<form name="sendin" action="$(link-login-only)" method="post" style="display:none;">
+    <input type="hidden" name="username" />
+    <input type="hidden" name="password" />
+    <input type="hidden" name="dst" value="$(link-orig)" />
+    <input type="hidden" name="popup" value="false" />
+</form>
+<script type="text/javascript" src="md5.js"></script>
+<script type="text/javascript">
+function doChapLogin() {
+    if (typeof hexMD5 !== 'function' || !document.forms.sendin) {
+        return true;
+    }
+    var act = document.forms.sendin.getAttribute('action') || '';
+    if (!act || act.indexOf('$(link-login-only)') !== -1) {
+        return true;
+    }
+    document.sendin.username.value = document.login.username.value;
+    document.sendin.password.value = hexMD5('$(chap-id)' + document.login.password.value + '$(chap-challenge)');
+    document.sendin.submit();
+    return false;
+}
+window.doChapLogin = doChapLogin;
+</script>
+$(endif)
+
+<!-- Modal beli paket dan QRIS -->
+<div class="modal-overlay" id="modalBuy" aria-hidden="true">
+    <section
+        class="modal-box"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="buyModalTitle"
+    >
+        <button
+            class="modal-close"
+            id="closeBuyButton"
+            type="button"
+            aria-label="Tutup"
+        >
+            &times;
+        </button>
+
+        <h3 id="buyModalTitle">Beli Paket — {{BRAND_PLAIN}}</h3>
+        <p id="selectedPackage">Paket belum dipilih</p>
+
+        <div class="infoError" id="buyError" style="display: none;"></div>
+
+        <form class="buyer-form" id="buyerForm">
+            <label for="buyerName">Nama</label>
+            <input
+                type="text"
+                id="buyerName"
+                name="nama"
+                placeholder="Nama Anda"
+                autocomplete="name"
+                minlength="2"
+                required
+            >
+
+            <label for="buyerPhone">Nomor WhatsApp</label>
+            <input
+                type="tel"
+                id="buyerPhone"
+                name="wa"
+                placeholder="Contoh: 081234567890"
+                autocomplete="tel"
+                inputmode="tel"
+                required
+            >
+
+            <button class="btn-buy" id="confirmBuy" type="submit">
+                Lanjutkan Pembayaran
+            </button>
+        </form>
+
+        <div class="qris-container" id="qrisContainer" style="display: none;">
+            <p class="status-badge" id="payStatus">
+                Menunggu pembayaran...
+            </p>
+
+            <div id="qrImageWrapper"></div>
+
+            <p class="pay-total" id="payTotal"></p>
+            <p>Scan QRIS menggunakan aplikasi pembayaran Anda.</p>
+        </div>
+    </section>
+</div>
+
+<!-- Pop-up voucher setelah pembayaran berhasil -->
+<div class="voucher-popup" id="voucherPopup" aria-hidden="true">
+    <section
+        class="voucher-popup__box"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="voucherPopupTitle"
+    >
+        <button
+            class="modal__close"
+            id="closeVoucherPopup"
+            type="button"
+            aria-label="Tutup"
+        >
+            &times;
+        </button>
+
+        <div class="success-icon" aria-hidden="true">✓</div>
+
+        <h2 id="voucherPopupTitle">Pembayaran Berhasil!</h2>
+        <p>Simpan kode voucher ini untuk login ke hotspot {{BRAND_PLAIN}}.</p>
+
+        <p id="countdownText" style="font-size: 14px; color: #14753a; font-weight: 600; margin: 8px 0;"></p>
+
+        <strong id="voucherPopupCode" class="voucher-code"></strong>
+
+        <div class="voucher-actions">
+            <button class="button" id="copyVoucherButton" type="button">
+                Salin login
+            </button>
+
+            <button
+                class="button button--secondary"
+                id="downloadVoucherButton"
+                type="button"
+            >
+                Unduh voucher
+            </button>
+
+            <button
+                class="button button--secondary"
+                id="loginVoucherButton"
+                type="button"
+            >
+                Langsung login
+            </button>
+        </div>
+    </section>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,38 @@
+# Abaikan seluruh folder database/storage beserta isinya
+storage/
+storage/**
+database/
+database/**
+db/*.sqlite
+db/*.sqlite3
+db/*.db
+
+# File database SQLite di lokasi manapun
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Dependencies & runtime
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Environment, log, backup & file sistem OS
+.env
+.env.*
+*.log
+*.bak
+*.old
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Script lokal & file privat
+coffee_check*
+**/coffee_check*
+upload-github.*
+**/upload-github.*

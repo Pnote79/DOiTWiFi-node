@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<title>Logout Hotspot - {{BRAND_PLAIN}}</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#D52830">
+<link rel="shortcut icon" type="image/png" href="favicon.png"/>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<script language="JavaScript">
+    function openLogin() {
+	if (window.name != 'hotspot_logout') return true;
+	open('$(link-login)', '_blank', '');
+	window.close();
+	return false;
+    }
+</script>
+<div class="container">
+	<header class="main-header">
+		<div class="top-border"></div>
+	</header>
+	<main>
+$(if login-by == 'trial')
+<div style="margin:10px auto 0px; text-align: center;color:#fff;font-size:12px;"><h3>Terima Kasih</h3><img class="circular_image" style="background-color:#ef4444;" src="img/user.png" alt="User"/> <h3 style="margin-top: 10px;">Trial User</h3></div>
+$(elif login-by != 'mac')
+<div style="margin:10px auto 0px; text-align: center;color:#fff;font-size:12px;"><h3>Terima Kasih</h3><img style="background-color:#ef4444;" id="ImgUser" class="circular_image" src="img/user.png" alt="User"/> <h3 id="user" style="margin: 10px;">$(username)</h3></div>
+$(endif)
+<div class="box" style="padding-top: 10px;margin-bottom: 20px;">
+$(if session-time-left)
+<span style="font-size:12px;font-weight:700;background:rgba(255,255,255,0.88);border-radius:50px;padding:10px 14px;margin:0 auto 10px;color:#333;">Sisa Waktu &#128344; : <span id="SisaWaktu">$(session-time-left)</span></span>
+$(else)
+<span style="font-size:12px;font-weight:700;background:rgba(255,255,255,0.88);border-radius:50px;padding:10px 14px;margin:0 auto 10px;color:#333;">Sisa Waktu &#128344; : No Limit</span>
+$(endif)
+</div>
+<table class="table2">
+	<tr><td style="padding-left: 10px;width:20px;">&#128241; </td><td style="width:24%;">MAC </td><td style="padding-right: 10px;" align="right">$(mac)</td></tr>
+	<tr><td style="padding-left: 10px;">&#127758; </td><td>Terhubung </td><td style="padding-right: 10px;" align="right"><span id="Terhubung">$(uptime)</span></td></tr>
+	<tr><td colspan="3" style="margin-left: 5px;"><i>* Terima kasih telah menggunakan layanan {{BRAND_PLAIN}}.</i></td></tr>
+</table>
+<br>
+<form action="$(link-login)" name="login" onSubmit="return openLogin()">
+<button class="btn btn-full btn-merah" type="submit">&#8635; Login Kembali</button>
+</form>
+	</main>
+	<footer>
+		<div class="copy">Copyright &copy; <script type="text/javascript">document.write(new Date().getFullYear());</script> <a class="login" href="{{PORTAL_URL}}" id="login">{{BRAND_PLAIN}}</a></div>
+	</footer>
+</div>
+<script type="text/javascript">
+(function () {
+    function formatDur(raw) {
+        if (!raw || raw.indexOf('$(') >= 0) return raw || '-';
+        return raw
+            .replace(/(\d+)w/g, '$1 Minggu ')
+            .replace(/(\d+)d/g, '$1 Hari ')
+            .replace(/(\d+)h/g, '$1 Jam ')
+            .replace(/(\d+)m/g, '$1 Menit ')
+            .replace(/(\d+)s/g, '$1 Detik ')
+            .trim();
+    }
+    var elLeft = document.getElementById('SisaWaktu');
+    if (elLeft) elLeft.textContent = formatDur('$(session-time-left)');
+    var elConn = document.getElementById('Terhubung');
+    if (elConn) elConn.textContent = formatDur('$(uptime)');
+})();
+</script>
+</body>
+</html>
