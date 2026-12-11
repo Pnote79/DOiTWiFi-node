@@ -1,7 +1,7 @@
 {
   "name": "doitwifi-node",
-  "version": "2.4.9",
-  "description": "DOiTWiFi Full ISP, QRIS Shop, Billing, Hotspot & Multi-Router Panel â€” Lightweight Node.js Container Edition",
+  "version": "2.4.10",
+  "description": "DOiTWiFi Full ISP, QRIS Shop, Billing, Hotspot & Multi-Router Panel Ã¢â‚¬â€ Lightweight Node.js Container Edition",
   "main": "src/server.js",
   "engines": {
     "node": ">=22.13.0"

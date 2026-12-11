@@ -491,17 +491,14 @@ function applyUpdate() {
     }).then(r => r.json()).then(d => {
       if (!d.ok) return Swal.fire('Gagal', d.message || 'Gagal update.', 'error');
       Swal.fire({
-        icon: 'success', title: 'Update Berhasil!', text: d.message + ' Restart container agar kode baru aktif.',
-        showCancelButton: true, confirmButtonText: '🔄 Restart Server', cancelButtonText: 'Nanti'
-      }).then(r2 => {
-        if (r2.isConfirmed) {
-          fetch('/simple/admin/update', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'restart_server', csrf: GH_CSRF })
-          }).finally(() => setTimeout(() => location.reload(), 3000));
-        } else {
-          location.reload();
-        }
+        icon: 'success',
+        title: 'Update Berhasil!',
+        text: d.message,
+        confirmButtonText: '🔄 Muat Ulang Browser',
+        timer: 3500,
+        timerProgressBar: true
+      }).then(() => {
+        location.reload();
       });
     }).catch(() => Swal.fire('Gagal', 'Koneksi terputus saat mengunduh update.', 'error'));
   });

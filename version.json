@@ -1,6 +1,6 @@
 {
-  "version": "2.4.9",
+  "version": "2.4.10",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Server Info (info.kwhotspot.online): endpoint Traktir Coffee /shop/coffee_check.php (ping/create/check) + pelunasan via PayHook webhook, clone container doitwifi-info port 8008"
+  "changelog": "Setelah update GitHub langsung reload browser tanpa restart server/container"
 }
