@@ -21,7 +21,7 @@ const store = require('../lib/db');
 const renderLayout = require('../views/layout');
 const { requireAdmin } = require('./auth');
 const { settlePaid, markPaidInRouterQueue } = require('./shop');
-const { parseMikrotikIncomeScripts, getOrderSqliteIncomeFallback } = require('./rpc');
+const { parseIncomeRecord, parseMikrotikIncomeScripts, getOrderSqliteIncomeFallback } = require('./rpc');
 const { makeDynamicQris } = require('../lib/qris');
 const { loadTelegramConfig, ensureWebhookSecret } = require('../lib/telegram');
 const { approveDepositTicket, rejectDepositTicket } = require('../lib/deposit');
@@ -1137,60 +1137,252 @@ function sellerAct(act, id) {
 async function handleAdminIncome(req, res) {
   if (!requireAdmin(req, res)) return;
   const router = store.resolveActiveRouter(req);
-  let mtInc = { incomeToday: 0, incomeMonth: 0, countToday: 0, countMonth: 0 };
-  const api = await store.connectRouter(router, 4000);
-  if (api) {
+
+  const months = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  ];
+  const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+  const [curYearStr, curMonthStr] = nowMonth().split('-');
+  const currentYear = Number(curYearStr) || new Date().getFullYear();
+  const currentMonth = Number(curMonthStr) || (new Date().getMonth() + 1);
+
+  const rawBulan = req.query.bulan !== undefined ? String(req.query.bulan).trim() : '';
+  const rawTahun = req.query.tahun !== undefined ? String(req.query.tahun).trim() : '';
+  // bulan=0 berarti "Semua Bulan (1 Tahun Penuh)"
+  let filterMonth = rawBulan === '' ? currentMonth : parseInt(rawBulan, 10);
+  if (Number.isNaN(filterMonth) || filterMonth < 0 || filterMonth > 12) filterMonth = currentMonth;
+
+  let filterYear = rawTahun === '' ? currentYear : parseInt(rawTahun, 10);
+  if (Number.isNaN(filterYear) || filterYear < 2000 || filterYear > 2100) filterYear = currentYear;
+
+  const isYearlyMode = filterMonth === 0;
+  const prevMonth = isYearlyMode ? 0 : (filterMonth === 1 ? 12 : filterMonth - 1);
+  const prevYear = isYearlyMode ? filterYear - 1 : (filterMonth === 1 ? filterYear - 1 : filterYear);
+  const nextMonth = isYearlyMode ? 0 : (filterMonth === 12 ? 1 : filterMonth + 1);
+  const nextYear = isYearlyMode ? filterYear + 1 : (filterMonth === 12 ? filterYear + 1 : filterYear);
+
+  const records = [];
+  let mtError = '';
+  const api = await store.connectRouter(router, 10000);
+  if (!api) {
+    mtError = 'Gagal terhubung ke router MikroTik. Periksa koneksi & konfigurasi router di Settings.';
+  } else {
     try {
-      const scripts = await api.comm('/system/script/print');
-      mtInc = parseMikrotikIncomeScripts(scripts);
+      const scripts = await api.comm('/system/script/print', { '.proplist': 'name,comment' });
+      for (const sc of scripts || []) {
+        const rec = parseIncomeRecord(sc);
+        if (rec) records.push(rec);
+      }
+    } catch (err) {
+      mtError = `Gagal membaca /system/script MikroTik: ${err.message}`;
     } finally {
       api.disconnect();
     }
   }
-  const ordInc = getOrderSqliteIncomeFallback();
-  const paidOrders = store
-    .orders()
-    .prepare("SELECT * FROM orders WHERE LOWER(status)='paid' ORDER BY paid_at DESC LIMIT 80")
-    .all();
 
-  const trs = paidOrders.length
-    ? paidOrders
-        .map(
-          (o) => `<tr>
-        <td>${e(formatDateTime(o.paid_at || o.created_at))}</td>
-        <td><code>${e(o.order_id)}</code></td>
-        <td>${e(String(o.kind || '').toUpperCase())}</td>
-        <td>${e(o.client_name || '-')}</td>
-        <td class="font-weight-bold text-success">Rp ${formatNumber(o.paid_amount || o.total)}</td>
-        <td><code>${e(o.voucher || '-')}</code></td>
-      </tr>`
-        )
+  let voucherIncome = 0;
+  let voucherSellerMargin = 0;
+  let voucherCount = 0;
+  let monthlyIncome = 0;
+  let monthlyCount = 0;
+  const filteredRecords = [];
+
+  const daysInMonth = isYearlyMode ? 12 : new Date(filterYear, filterMonth, 0).getDate();
+  const bucketVoucher = new Array(daysInMonth).fill(0);
+  const bucketMonthly = new Array(daysInMonth).fill(0);
+  const yearSet = new Set();
+  for (let y = currentYear + 1; y >= currentYear - 5; y--) yearSet.add(y);
+
+  for (const rec of records) {
+    const [ryStr, rmStr, rdStr] = String(rec.date || '').split('-');
+    const ry = Number(ryStr);
+    const rm = Number(rmStr);
+    const rd = Number(rdStr);
+    if (ry >= 2000 && ry <= 2100) yearSet.add(ry);
+
+    if (ry !== filterYear) continue;
+    if (!isYearlyMode && rm !== filterMonth) continue;
+
+    const bucketIdx = isYearlyMode ? rm - 1 : rd - 1;
+    if (rec.type === 'Voucher') {
+      voucherIncome += rec.amount;
+      voucherSellerMargin += Number(rec.seller_margin || 0);
+      voucherCount++;
+      if (bucketIdx >= 0 && bucketIdx < daysInMonth) bucketVoucher[bucketIdx] += rec.amount;
+    } else {
+      monthlyIncome += rec.amount;
+      monthlyCount++;
+      if (bucketIdx >= 0 && bucketIdx < daysInMonth) bucketMonthly[bucketIdx] += rec.amount;
+    }
+    filteredRecords.push(rec);
+  }
+
+  filteredRecords.sort((a, b) => {
+    const cmp = String(b.date).localeCompare(String(a.date));
+    if (cmp !== 0) return cmp;
+    return String(b.time || '').localeCompare(String(a.time || ''));
+  });
+
+  const totalIncome = voucherIncome + monthlyIncome;
+  const totalCount = voucherCount + monthlyCount;
+  const voucherPct = totalIncome > 0 ? Number(((voucherIncome / totalIncome) * 100).toFixed(1)) : 0;
+  const monthlyPct = totalIncome > 0 ? Number(((monthlyIncome / totalIncome) * 100).toFixed(1)) : 0;
+  const periodLabel = isYearlyMode ? `Tahun ${filterYear} (Semua Bulan)` : `${months[filterMonth - 1]} ${filterYear}`;
+  const years = Array.from(yearSet).sort((a, b) => b - a);
+
+  const monthOptions = [
+    `<option value="0"${isYearlyMode ? ' selected' : ''}>Semua Bulan (1 Tahun)</option>`,
+    ...months.map((mName, idx) => `<option value="${idx + 1}"${filterMonth === idx + 1 ? ' selected' : ''}>${e(mName)}</option>`),
+  ].join('');
+  const yearOptions = years
+    .map((y) => `<option value="${y}"${filterYear === y ? ' selected' : ''}>${y}</option>`)
+    .join('');
+
+  const chartLabels = isYearlyMode ? shortMonths : Array.from({ length: daysInMonth }, (_, i) => String(i + 1));
+  const chartCfg = JSON.stringify({
+    labels: chartLabels,
+    voucherData: bucketVoucher,
+    monthlyData: bucketMonthly,
+  });
+
+  const txRowsHtml = filteredRecords.length
+    ? filteredRecords
+        .slice(0, 300)
+        .map((rec) => {
+          const isVch = rec.type === 'Voucher';
+          return `<tr class="tx-row" data-type="${e(rec.type)}">
+            <td style="white-space:nowrap;color:var(--inc-muted);">${e(rec.date)}${rec.time ? ` <small>${e(rec.time)}</small>` : ''}</td>
+            <td><span class="badge-type ${isVch ? 'v' : 'b'}">${e(rec.type)}</span></td>
+            <td>
+              <b>${e(rec.label)}</b>
+              ${rec.sub_label ? `<div style="font-size:.74rem;color:var(--inc-muted);margin-top:2px;">${e(rec.sub_label)}</div>` : ''}
+            </td>
+            <td style="text-align:right;font-weight:800;white-space:nowrap;">
+              Rp ${formatNumber(rec.amount)}
+              ${rec.seller_margin > 0 ? `<div style="font-size:.71rem;font-weight:600;color:var(--inc-muted);">Jual Rp ${formatNumber(rec.retail_price)} · Seller Rp ${formatNumber(rec.seller_margin)}</div>` : ''}
+            </td>
+          </tr>`;
+        })
         .join('')
-    : '<tr><td colspan="6" class="text-center text-muted py-4">Belum ada transaksi lunas di order.sqlite.</td></tr>';
+    : `<tr><td colspan="4" style="text-align:center;color:var(--inc-muted);padding:24px;">Belum ada data transaksi pada ${e(periodLabel)}.</td></tr>`;
 
   const content = `
-<header class="pro-topbar">
-  <div><h2>🎟️ Laporan Pendapatan (${e(nowMonth())})</h2><div class="pro-sub">Ringkasan pemasukan dari QRIS otomatis &amp; pencatatan script MikroTik</div></div>
-</header>
-<div class="pro-wrap">
-  <div class="pro-kpis">
-    <div class="pro-kpi accent-green"><div class="pro-kpi-lbl">QRIS Hari Ini</div><div class="pro-kpi-val">Rp ${formatNumber(ordInc.incomeToday)}</div><div class="pro-kpi-sub">${ordInc.countToday} transaksi</div></div>
-    <div class="pro-kpi accent-blue"><div class="pro-kpi-lbl">QRIS Bulan Ini</div><div class="pro-kpi-val">Rp ${formatNumber(ordInc.incomeMonth)}</div><div class="pro-kpi-sub">${ordInc.countMonth} transaksi</div></div>
-    <div class="pro-kpi accent-violet"><div class="pro-kpi-lbl">MikroTik Hari Ini</div><div class="pro-kpi-val">Rp ${formatNumber(mtInc.incomeToday)}</div><div class="pro-kpi-sub">${mtInc.countToday} log script</div></div>
-    <div class="pro-kpi accent-amber"><div class="pro-kpi-lbl">MikroTik Bulan Ini</div><div class="pro-kpi-val">Rp ${formatNumber(mtInc.incomeMonth)}</div><div class="pro-kpi-sub">${mtInc.countMonth} log script</div></div>
+<header class="inc-topbar">
+  <h1>📊 Laporan Pendapatan</h1>
+  <div class="inc-nav-pills">
+    <a href="/simple/admin/income" class="inc-pill active">📊 Ringkasan Income</a>
+    <a href="/simple/admin/billing" class="inc-pill">📋 Tagihan Bulanan</a>
+    <a href="/simple/invoice?settings=1" class="inc-pill">🎨 Tema Invoice</a>
   </div>
-  <div class="card">
-    <div class="card-header">Transaksi Lunas Terbaru</div>
-    <div class="table-responsive">
-      <table class="table table-hover">
-        <thead><tr><th>Waktu Lunas</th><th>Order ID</th><th>Jenis</th><th>Pelanggan</th><th>Nominal</th><th>Voucher/Info</th></tr></thead>
-        <tbody>${trs}</tbody>
+</header>
+
+<div class="inc-wrap">
+  ${mtError ? `<div class="inc-alert" role="alert">⚠️ ${e(mtError)}</div>` : ''}
+
+  <form method="get" class="inc-filter-bar">
+    <div class="inc-month-nav">
+      <a class="inc-btn" href="?bulan=${prevMonth}&tahun=${prevYear}" title="${isYearlyMode ? 'Tahun Sebelumnya' : 'Bulan Sebelumnya'}">◀</a>
+      <select id="bulan" name="bulan" class="inc-select" onchange="this.form.submit()">${monthOptions}</select>
+      <select id="tahun" name="tahun" class="inc-select" onchange="this.form.submit()">${yearOptions}</select>
+      <a class="inc-btn" href="?bulan=${nextMonth}&tahun=${nextYear}" title="${isYearlyMode ? 'Tahun Berikutnya' : 'Bulan Berikutnya'}">▶</a>
+    </div>
+    <div class="inc-month-nav">
+      <a class="inc-btn${!isYearlyMode && filterMonth === currentMonth && filterYear === currentYear ? ' primary' : ''}" href="?bulan=${currentMonth}&tahun=${currentYear}">Bulan Ini</a>
+      <a class="inc-btn${isYearlyMode ? ' primary' : ''}" href="?bulan=0&tahun=${filterYear}">📅 1 Tahun (${filterYear})</a>
+      <button type="submit" class="inc-btn primary">🔍 Tampilkan</button>
+    </div>
+  </form>
+
+  <section class="inc-stats">
+    <div class="stat-card total">
+      <div class="stat-top"><span>Total Pendapatan</span><span>💰</span></div>
+      <div class="stat-val">Rp ${formatNumber(totalIncome)}</div>
+      <div class="stat-sub">${e(periodLabel)} · ${formatNumber(totalCount)} transaksi</div>
+    </div>
+
+    <div class="stat-card voucher">
+      <div class="stat-top"><span>Pendapatan Voucher (mikhmon)</span><span>🎟️</span></div>
+      <div class="stat-val">Rp ${formatNumber(voucherIncome)}</div>
+      <div class="stat-sub">${formatNumber(voucherCount)} voucher · ${voucherPct}% dari total${voucherSellerMargin > 0 ? ` · Komisi seller Rp ${formatNumber(voucherSellerMargin)}` : ''}</div>
+    </div>
+
+    <div class="stat-card bulanan">
+      <div class="stat-top"><span>Pendapatan Bulanan (doitwifi)</span><span>📅</span></div>
+      <div class="stat-val">Rp ${formatNumber(monthlyIncome)}</div>
+      <div class="stat-sub">${formatNumber(monthlyCount)} pembayaran · ${monthlyPct}% dari total</div>
+    </div>
+  </section>
+
+  <section class="inc-card">
+    <div class="inc-card-head">
+      <h2>📈 ${isYearlyMode ? 'Tren Bulanan' : 'Tren Harian'} — ${e(periodLabel)}</h2>
+      <span>Perbandingan Voucher (mikhmon) vs Bulanan (doitwifi)</span>
+    </div>
+
+    <div class="ratio-bar" aria-label="Proporsi Pendapatan">
+      <div class="ratio-v" style="width: ${voucherPct}%;"></div>
+      <div class="ratio-b" style="width: ${monthlyPct}%;"></div>
+    </div>
+    <div class="ratio-legend" style="margin-bottom:16px;">
+      <span><i class="dot" style="background:#2563eb;"></i>Voucher: <b>${voucherPct}%</b> (Rp ${formatNumber(voucherIncome)})</span>
+      <span><i class="dot" style="background:#7c3aed;"></i>Bulanan: <b>${monthlyPct}%</b> (Rp ${formatNumber(monthlyIncome)})</span>
+    </div>
+
+    <div class="chart-box">
+      <canvas id="incomeDailyChart"></canvas>
+    </div>
+  </section>
+
+  <section class="inc-card">
+    <div class="inc-card-head" style="flex-wrap:wrap;gap:8px;">
+      <h2>🧾 Riwayat Transaksi (${formatNumber(filteredRecords.length)}${filteredRecords.length > 300 ? ', tampil 300 terbaru' : ''})</h2>
+      <div class="inc-nav-pills" style="align-items:center;">
+        <input type="search" id="txSearch" placeholder="🔍 Cari kode / nama..." style="padding:5px 10px;border-radius:8px;border:1px solid var(--th-border,#cbd5e1);background:var(--th-card,#fff);color:var(--th-text,#0f172a);font-size:12.5px;">
+        <button type="button" class="inc-pill active" data-type-filter="all">Semua (${formatNumber(totalCount)})</button>
+        <button type="button" class="inc-pill" data-type-filter="Voucher">Voucher (${formatNumber(voucherCount)})</button>
+        <button type="button" class="inc-pill" data-type-filter="Bulanan">Bulanan (${formatNumber(monthlyCount)})</button>
+      </div>
+    </div>
+    <div class="inc-table-wrap">
+      <table class="inc-table">
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th>Jenis</th>
+            <th>Keterangan</th>
+            <th style="text-align:right;">Nominal</th>
+          </tr>
+        </thead>
+        <tbody id="txBody">${txRowsHtml}</tbody>
       </table>
     </div>
-  </div>
+  </section>
 </div>`;
 
-  res.html(renderLayout(req, { pageTitle: 'Laporan Income', pageCss: ['css/income-report.css'], content }));
+  const extraScripts = `
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>window.INC_DASH_CFG = ${chartCfg};</script>
+<script src="/assets/backend/js/income-dashboard.js"></script>
+<script>
+(function(){
+  var q = document.getElementById('txSearch');
+  if (!q) return;
+  q.addEventListener('input', function(){
+    var term = (q.value || '').trim().toLowerCase();
+    var actBtn = document.querySelector('[data-type-filter].active');
+    var fType = actBtn ? actBtn.dataset.typeFilter : 'all';
+    document.querySelectorAll('.tx-row').forEach(function(tr){
+      var matchType = (fType === 'all' || tr.dataset.type === fType);
+      var matchText = !term || (tr.textContent || '').toLowerCase().indexOf(term) !== -1;
+      tr.hidden = !(matchType && matchText);
+    });
+  });
+})();
+</script>`;
+
+  res.html(renderLayout(req, { pageTitle: 'Laporan Pendapatan', pageCss: ['css/income-dashboard.css'], content, extraScripts }));
 }
 
 // ==================== 10. BILLING (/simple/admin/billing) ====================

@@ -26,7 +26,7 @@ const {
   rejectDepositTicket,
 } = require('../lib/deposit');
 const { searchCustomerQueues, markPaidInRouterQueue } = require('./shop');
-const { getOrderSqliteIncomeFallback } = require('./rpc');
+const { parseMikrotikIncomeScripts, getOrderSqliteIncomeFallback } = require('./rpc');
 const {
   e,
   formatNumber,
@@ -109,9 +109,12 @@ function isAdminForBot(user, chatId, cfg) {
 
 function getHotspotPackages() {
   return store.getPakets('hotspot').map((r) => {
-    const amount = Number(r.amount || 0);
-    const margin = Number(r.margin || 0);
-    const cost = margin > 0 && margin < amount ? amount - margin : amount;
+    const amount = Math.max(0, Number(r.amount || 0));
+    const margin = Math.max(0, Number(r.margin || 0));
+    // Di tabel profiles: amount = harga jual, margin = harga modal seller (potong saldo).
+    // Jika margin > 0 dan <= amount maka potong saldo = margin (buang untungnya 500, 1000, dst).
+    const cost = margin > 0 && margin <= amount ? margin : amount;
+    const profit = Math.max(0, amount - cost);
     return {
       id: Number(r.id),
       legacy_id: Number(r.legacy_id || 0),
@@ -121,6 +124,7 @@ function getHotspotPackages() {
       amount,
       margin,
       cost,
+      profit,
       length: Math.max(4, Math.min(12, Number(r.length || 6) || 6)),
       limit_bytes: String(r.limit_bytes || ''),
       comment_prefix: String(r.comment_prefix || ''),
@@ -367,7 +371,7 @@ async function renderBillSearchResult(chatId, msgId, query, router, cfg, user) {
 async function renderUnpaidBillsPage(chatId, msgId, page, router, cfg, user) {
   let all = [];
   try {
-    all = await searchCustomerQueues('', router);
+    all = await searchCustomerQueues('', router, { allowEmpty: true });
   } catch (err) {
     await editOrSend(
       chatId,
@@ -593,7 +597,7 @@ async function processCallbackQuery(cb) {
     for (let i = 0; i < pkgs.length; i += 2) {
       const row = [];
       for (const p of pkgs.slice(i, i + 2)) {
-        row.push({ text: `🎟 ${p.name} · ${formatNumber(p.cost)}`, callback_data: `vch_ask_${p.id}` });
+        row.push({ text: `🎟 ${p.name}`, callback_data: `vch_ask_${p.id}` });
       }
       kb.push(row);
     }
@@ -638,9 +642,8 @@ async function processCallbackQuery(cb) {
         `📦 Paket       : <b>${e(sel.name)}</b>\n` +
         `⏳ Masa Aktif  : ${e(sel.validity || '-')}\n` +
         `💵 Harga Jual  : Rp ${formatNumber(sel.amount)}\n` +
-        `💳 Potong Saldo: <b>Rp ${formatNumber(sel.cost)}</b>` +
-        (sel.margin > 0 ? ` (Profit Rp ${formatNumber(sel.margin)})` : '') +
-        `\n🏦 Saldo Anda  : <b>Rp ${formatNumber(curBal)}</b>\n` +
+        `💳 Potong Saldo: <b>Rp ${formatNumber(sel.cost)}</b>\n` +
+        `🏦 Saldo Anda  : <b>Rp ${formatNumber(curBal)}</b>\n` +
         (enough ? '\nKlik tombol di bawah untuk langsung generate di MikroTik:' : '\n⚠️ <b>Saldo tidak mencukupi!</b> Silakan Request Saldo dulu.'),
       kb,
       cfg
@@ -1104,10 +1107,20 @@ async function processCallbackQuery(cb) {
     return;
   }
 
-  // 9. ADMIN: AGENDA & INCOME
+  // 9. ADMIN: AGENDA & INCOME (LIVE MIKROTIK /system/script + FALLBACK QRIS)
   if (data === 'adm_agenda' && isAdmin) {
     const c = store.agendaSummaryCounts(Number(router.id || 0));
-    const inc = getOrderSqliteIncomeFallback();
+    let mtInc = null;
+    const api = await store.connectRouter(router, 6000);
+    if (api) {
+      try {
+        const scripts = await api.comm('/system/script/print', { '.proplist': 'name,comment' });
+        mtInc = parseMikrotikIncomeScripts(scripts);
+      } catch {} finally {
+        api.disconnect();
+      }
+    }
+    const inc = mtInc || getOrderSqliteIncomeFallback();
     await editOrSend(
       chatId,
       msgId,
@@ -1117,8 +1130,12 @@ async function processCallbackQuery(cb) {
         `🛠️ Trouble Aktif : <b>${c.trouble_open}</b>\n` +
         `💰 Deposit Aktif : <b>${c.deposit_open}</b>\n` +
         `━━━━━━━━━━━━━━━━━━━━\n` +
-        `📅 Income Hari Ini : <b>Rp ${formatNumber(inc.incomeToday)}</b> (${inc.countToday} trx)\n` +
-        `🗓️ Income Bulan Ini: <b>Rp ${formatNumber(inc.incomeMonth)}</b> (${inc.countMonth} trx)\n` +
+        `📅 Hari Ini  : <b>Rp ${formatNumber(inc.incomeToday)}</b> (${inc.countToday} trx)\n` +
+        `🗓️ Bulan Ini : <b>Rp ${formatNumber(inc.incomeMonth)}</b> (${inc.countMonth} trx)\n` +
+        (mtInc
+          ? `  • 🎟 Voucher: Rp ${formatNumber(mtInc.voucherMonth)}\n` +
+            `  • 📅 Bulanan: Rp ${formatNumber(mtInc.monthlyMonth)}\n`
+          : '') +
         `🕒 ${nowDateTime()} WIB`,
       [
         [
@@ -1448,7 +1465,7 @@ async function processUpdate(update) {
     const pkgs = getHotspotPackages();
     const vkb = [];
     for (let i = 0; i < pkgs.length; i += 2) {
-      vkb.push(pkgs.slice(i, i + 2).map((p) => ({ text: `🎟 ${p.name} · ${formatNumber(p.cost)}`, callback_data: `vch_ask_${p.id}` })));
+      vkb.push(pkgs.slice(i, i + 2).map((p) => ({ text: `🎟 ${p.name}`, callback_data: `vch_ask_${p.id}` })));
     }
     vkb.push([{ text: '🏠 Menu Utama', callback_data: 'back_main' }]);
     await tgRequest(

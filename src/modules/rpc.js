@@ -20,65 +20,142 @@ const {
   hashPassword,
 } = require('../lib/utils');
 
+function parseIncomeRecord(sc) {
+  const name = String(sc?.name || '').trim();
+  const comment = String(sc?.comment || '').trim();
+  const commentLow = comment.toLowerCase();
+  if (!name && !comment) return null;
+
+  let date = null;
+  let time = '';
+  let amount = 0;
+  let type = null;
+  let label = '';
+  let subLabel = '';
+  let retailPrice = 0;
+  let sellerMargin = 0;
+
+  // 1. Voucher (Mikhmon):
+  //    comment=mikhmon
+  //    name=2025-10-01-|-14:20:39-|-B8892MN1-|-6000-|-10.10.19.246-|-5C:D0:6E:24:B0:11-|-6d-|-1-MINGGU-|-
+  if (name.includes('-|-') || commentLow.includes('mikhmon')) {
+    const parts = name.split('-|-');
+    if (parts.length < 4) return null;
+    date = normalizeIncomeDate(parts[0]);
+    time = String(parts[1] || '').trim();
+    const priceDigits = String(parts[3] || '').replace(/\D+/g, '');
+    amount = priceDigits ? parseInt(priceDigits, 10) : 0;
+    type = 'Voucher';
+    const code = String(parts[2] || '').trim();
+    const profile = String(parts[7] || '').trim();
+    const validity = String(parts[6] || '').trim();
+    const ip = String(parts[4] || '').trim();
+    label = code || 'Voucher';
+
+    const metaNotes = [];
+    if (profile) metaNotes.push(profile);
+    if (validity) metaNotes.push(validity);
+    if (ip) metaNotes.push(ip);
+    if (parts[8] && String(parts[8]).trim() !== '') {
+      const mp = String(parts[8]).split('|').map((s) => s.trim());
+      const seller = mp[1] || '';
+      const retailRaw = String(mp[2] || '').replace(/\D+/g, '');
+      if (seller) metaNotes.push(`Seller: ${seller}`);
+      if (retailRaw) {
+        retailPrice = parseInt(retailRaw, 10) || 0;
+        if (retailPrice > amount) sellerMargin = retailPrice - amount;
+      }
+    }
+    subLabel = metaNotes.join(' · ');
+  }
+  // 2. Bulanan (DOiTWiFi):
+  //    comment=doitwifi
+  //    name=PPPoE|3.ANDI-BTR|100000|2026-11-08
+  else if (commentLow.includes('doitwifi') || /^(pppoe|static|bulanan)\|/i.test(name)) {
+    const parts = name.split('|');
+    if (parts.length >= 4) {
+      const cat = String(parts[0] || 'Bulanan').trim();
+      const cust = String(parts[1] || 'Member').trim();
+      const priceDigits = String(parts[2] || '').replace(/\D+/g, '');
+      amount = priceDigits ? parseInt(priceDigits, 10) : 0;
+      date = normalizeIncomeDate(parts[parts.length - 1]);
+      type = 'Bulanan';
+      label = cust || 'Member';
+      subLabel = cat || 'Bulanan';
+    }
+    if ((!date || amount <= 0) && comment.includes('|')) {
+      const cp = comment.split('|').map((s) => s.trim());
+      date = normalizeIncomeDate(cp[0]);
+      amount = Number(String(cp[2] || '').replace(/\D+/g, '')) || 0;
+      type = 'Bulanan';
+      label = cp[1] || name || 'Member';
+      subLabel = 'Bulanan';
+    }
+  }
+  // 3. Fallback pay-YYYY-MM-DD-...
+  else if (name.startsWith('pay-') && comment.includes('|')) {
+    const cp = comment.split('|').map((s) => s.trim());
+    date = normalizeIncomeDate(cp[0]);
+    amount = Number(String(cp[2] || '').replace(/\D+/g, '')) || 0;
+    type = 'Bulanan';
+    label = cp[1] || name;
+    subLabel = 'Bulanan';
+  } else {
+    return null;
+  }
+
+  if (!date || amount <= 0) return null;
+  return {
+    date,
+    time,
+    amount,
+    retail_price: retailPrice,
+    seller_margin: sellerMargin,
+    type,
+    label,
+    sub_label: subLabel,
+  };
+}
+
 function parseMikrotikIncomeScripts(scripts) {
   const today = nowDate();
   const month = nowMonth();
   let incomeToday = 0;
   let incomeMonth = 0;
+  let voucherToday = 0;
+  let voucherMonth = 0;
+  let monthlyToday = 0;
+  let monthlyMonth = 0;
   let countToday = 0;
   let countMonth = 0;
 
   for (const sc of scripts || []) {
-    const name = String(sc.name || '').trim();
-    const comment = String(sc.comment || '').trim();
-    const commentLow = comment.toLowerCase();
-    if (!name && !comment) continue;
-
-    let dateStr = null;
-    let amount = 0;
-
-    // 1. Format Mikhmon: name = "date-|-time-|-user-|-price-|-..." (atau comment berisi 'mikhmon')
-    if (name.includes('-|-') || commentLow.includes('mikhmon')) {
-      const parts = name.split('-|-');
-      if (parts.length >= 4) {
-        dateStr = normalizeIncomeDate(parts[0]);
-        const priceDigits = String(parts[3] || '').replace(/\D+/g, '');
-        amount = priceDigits ? parseInt(priceDigits, 10) : 0;
-      }
-    }
-    // 2. Format DOiTWiFi Bulanan: comment berisi 'doitwifi', name = "...|...|price|...|date"
-    else if (commentLow.includes('doitwifi')) {
-      const parts = name.split('|');
-      if (parts.length >= 4) {
-        const priceDigits = String(parts[2] || '').replace(/\D+/g, '');
-        amount = priceDigits ? parseInt(priceDigits, 10) : 0;
-        dateStr = normalizeIncomeDate(parts[parts.length - 1]);
-      }
-      if ((!dateStr || amount <= 0) && comment.includes('|')) {
-        const cp = comment.split('|').map((s) => s.trim());
-        dateStr = normalizeIncomeDate(cp[0]);
-        amount = Number(String(cp[2] || '').replace(/\D+/g, '')) || 0;
-      }
-    }
-    // 3. Format pay-YYYY-MM-DD-... dari Node.js
-    else if (name.startsWith('pay-') && comment.includes('|')) {
-      const cp = comment.split('|').map((s) => s.trim());
-      dateStr = normalizeIncomeDate(cp[0]);
-      amount = Number(String(cp[2] || '').replace(/\D+/g, '')) || 0;
-    }
-
-    if (!dateStr || amount <= 0) continue;
-    if (dateStr === today) {
-      incomeToday += amount;
+    const rec = parseIncomeRecord(sc);
+    if (!rec) continue;
+    if (rec.date === today) {
+      incomeToday += rec.amount;
       countToday++;
+      if (rec.type === 'Voucher') voucherToday += rec.amount;
+      else monthlyToday += rec.amount;
     }
-    if (dateStr.startsWith(month)) {
-      incomeMonth += amount;
+    if (rec.date.startsWith(month)) {
+      incomeMonth += rec.amount;
       countMonth++;
+      if (rec.type === 'Voucher') voucherMonth += rec.amount;
+      else monthlyMonth += rec.amount;
     }
   }
 
-  return { incomeToday, incomeMonth, countToday, countMonth };
+  return {
+    incomeToday,
+    incomeMonth,
+    voucherToday,
+    voucherMonth,
+    monthlyToday,
+    monthlyMonth,
+    countToday,
+    countMonth,
+  };
 }
 
 function getOrderSqliteIncomeFallback() {
@@ -466,6 +543,7 @@ function registerRpcRoutes(router) {
 
 module.exports = {
   registerRpcRoutes,
+  parseIncomeRecord,
   parseMikrotikIncomeScripts,
   getOrderSqliteIncomeFallback,
 };

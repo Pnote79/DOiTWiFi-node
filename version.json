@@ -1,6 +1,6 @@
 {
-  "version": "2.4.4",
+  "version": "2.4.5",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Full interactive Telegram Bot (Seller: Buy Voucher, Request Balance, Pay Customer Bill w/ balance deduction, History; Admin: ACC/Reject Deposit, PPPoE/Static/Isolir/Hotspot/Resource/ACS/Starlink/Member Voucher), instant Polling activation & upgraded Settings Telegram tab"
+  "changelog": "Income Dashboard per Bulan/Tahun from MikroTik /system/script (Voucher mikhmon + Bulanan doitwifi), fix Telegram Bot voucher cost deduction (use modal price, remove profit display) & allowEmpty unpaid bill listing"
 }

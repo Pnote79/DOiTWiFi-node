@@ -170,10 +170,9 @@ async function addPaymentSystemScript(api, { name, amount }) {
   try {
     const d = nowDate();
     const scriptName = `PPPoE|${String(name || 'client').trim()}|${Number(amount) || 0}|${d}`;
-    const comment = `DoITWifi source=paid jam paid own=${d}`;
     await api.comm('/system/script/add', {
       name: scriptName,
-      comment,
+      comment: 'doitwifi',
       source: ':log info "Queue paid";',
     });
   } catch {}
@@ -381,9 +380,9 @@ function buildClientAppConfig(req, router) {
   };
 }
 
-async function searchCustomerQueues(query, router) {
+async function searchCustomerQueues(query, router, opts = {}) {
   const qStr = String(query || '').trim().toLowerCase();
-  if (!qStr) return [];
+  if (!qStr && !opts.allowEmpty) return [];
   const api = await store.connectRouter(router, 5000);
   if (!api) throw new Error('Router MikroTik sedang offline / tidak dapat dihubungi.');
 
@@ -411,6 +410,7 @@ async function searchCustomerQueues(query, router) {
       const waNorm = normalizeWa(waRaw);
 
       const hit =
+        !qStr ||
         rawName.toLowerCase().includes(qStr) ||
         cleanName.toLowerCase().includes(qStr) ||
         targetIp === qStr ||
