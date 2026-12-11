@@ -984,11 +984,22 @@ async function handlePayhookWebhook(req, res) {
   }
 
   if (!order) {
+    // Cek apakah mutasi cocok dengan aktivasi QRIS Traktir Coffee (server pusat info.kwhotspot.online)
+    let coffee = null;
+    if (amount > 0) {
+      try {
+        coffee = await require('./coffee').recordIncomingPayment(amount, textBlob.slice(0, 240), req.rawBody || '');
+      } catch (err) {
+        console.error('[coffee webhook]', err.message);
+      }
+    }
     return res.json({
       ok: true,
-      matched: false,
+      matched: Boolean(coffee && coffee.matched),
+      coffee: Boolean(coffee && coffee.matched),
+      token: coffee && coffee.matched ? coffee.token : undefined,
       amount,
-      message: 'Tidak ada order pending yang cocok.',
+      message: coffee && coffee.matched ? 'Traktir Coffee lunas.' : 'Tidak ada order pending yang cocok.',
     });
   }
 

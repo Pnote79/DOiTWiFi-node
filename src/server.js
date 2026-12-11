@@ -25,6 +25,7 @@ const { registerAdminBackupRoutes } = require('./modules/adminBackup');
 const { registerAdminUpdateRoutes } = require('./modules/adminUpdate');
 const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector');
 const { registerSellerRoutes } = require('./modules/seller');
+const { registerCoffeeRoutes } = require('./modules/coffee');
 const { registerBotRoutes, startBotPolling, stopBotPolling, getBotRuntimeStatus } = require('./modules/bot');
 const { startBackupDaemon, stopBackupDaemon } = require('./lib/backupEngine');
 const { startTelegramAutoClean, stopTelegramAutoClean } = require('./lib/telegram');
@@ -68,6 +69,7 @@ registerAdminBackupRoutes(router);
 registerAdminUpdateRoutes(router);
 registerHotspotConnectorRoutes(router);
 registerSellerRoutes(router);
+registerCoffeeRoutes(router);
 registerBotRoutes(router);
 
 // Periodic 5-minute sweep for expired pending orders
@@ -89,7 +91,7 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[DOiTWiFi-Node v${APP_VERSION}] listening on http://${HOST}:${PORT}`);
   startBotPolling();
-  startBackupDaemon();
+  if (process.env.INFO_SERVER !== 'true') startBackupDaemon(); // instance info: backup dijalankan hanya oleh server utama
   startTelegramAutoClean();
 });
 

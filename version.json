@@ -1,7 +1,6 @@
-﻿{
-  "version": "2.4.8",
+{
+  "version": "2.4.9",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Seller detail voucher lengkap: gabung ip/hotspot user+host+active, ip/arp, dhcp lease, ip/address dan system/script mikhmon (expired) dengan paritas PHP"
+  "changelog": "Server Info (info.kwhotspot.online): endpoint Traktir Coffee /shop/coffee_check.php (ping/create/check) + pelunasan via PayHook webhook, clone container doitwifi-info port 8008"
 }
-
