@@ -357,26 +357,130 @@ async function settlePaid(orderId, paidAmount = 0, source = 'webhook', routerOve
 
 // ==================== CLIENT PORTAL CONFIG & ACTIONS ====================
 
+function formatDueDateId(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '-';
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return s;
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return `${m[3]} ${mon[Number(m[2]) - 1] || m[2]} ${m[1]}`;
+}
+
 function buildClientAppConfig(req, router) {
-  const brandDns = String(router.hotspot_dns || router.name || 'DOiT@WiFi').replace(/@/g, '').trim();
+  const rawBrand = String(router.hotspot_dns || router.name || 'DOiT@WiFi').trim();
+  const brandDns = rawBrand.replace(/@/g, '').trim();
   const waAdmin = normalizeWa62(router.wa_admin || store.getSetting('wa_admin', ''));
   const gw = makeGateway(router);
   const slug = router.slug || '';
   const querySuffix = slug ? `&r=${encodeURIComponent(slug)}` : '';
+  const mtDns = String(router.mt_dns || 'hotspot.local').replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'hotspot.local';
+
+  const hsPakets = store.getPakets('hotspot').map((p) => ({
+    id: Number(p.id),
+    name: String(p.name || p.profile || '-'),
+    profile: String(p.profile || ''),
+    validity: String(p.validity || ''),
+    amount: Number(p.amount || 0),
+    price: Number(p.amount || 0),
+    type: 'hotspot',
+  }));
+  const bulPakets = store.getPakets('member').map((p) => ({
+    id: Number(p.id),
+    name: String(p.name || p.profile || '-'),
+    profile: String(p.profile || ''),
+    validity: String(p.validity || '30d'),
+    amount: Number(p.amount || 0),
+    price: Number(p.amount || 0),
+    type: 'member',
+  }));
 
   const media = loadMediaConfig();
   return {
     brand: brandDns || 'DOiTWiFi',
-    hotspot_dns: String(router.hotspot_dns || '').replace(/@/g, ''),
-    mt_dns: String(router.mt_dns || ''),
+    brand_raw: rawBrand,
+    brand_name: brandDns || 'DOiTWiFi',
+    hotspot_dns: brandDns,
+    mt_dns: mtDns,
+    hotspot_login: `http://${mtDns}`,
     wa_admin: waAdmin,
+    qris: Boolean(gw),
     qris_enabled: Boolean(gw),
+    poll_ms: 3500,
+    due_day: Number(store.getSetting('due_day', '5')) || 5,
     router_id: Number(router.id || 0),
     router_slug: slug,
     api_url: `/Tagihan/index.php${slug ? `?r=${encodeURIComponent(slug)}` : ''}`,
     query_suffix: querySuffix,
+    paket: {
+      hotspot: hsPakets,
+      bulanan: bulPakets,
+    },
     media,
     now: nowIsoWib(),
+  };
+}
+
+function buildMemberInvoiceUrls(item) {
+  const secret = store.getSetting('invoice_hmac_secret', 'doitwifi-inv-secret');
+  const signed = signInvoicePayload(
+    {
+      id: item.suffix || item.target || item.queue_id,
+      queue_id: item.queue_id,
+      name: item.name,
+      raw_name: item.raw_name,
+      target: item.target,
+      wa: item.wa,
+      total: item.total,
+      price: item.price,
+      paid: item.paid,
+      status: item.status,
+      due_date: item.due_date,
+      voucher: item.paid ? `LUNAS (${item.due_date || '-'})` : '',
+      paid_at: nowDateTime(),
+      kind: 'invoice',
+    },
+    secret
+  );
+  const base = `/simple/invoice?d=${encodeURIComponent(signed.d)}&sig=${encodeURIComponent(signed.sig)}`;
+  return {
+    invoice_url: base,
+    invoice_embed_url: `${base}&embed=1`,
+    invoice_pdf: `${base}&pdf=1`,
+  };
+}
+
+function formatSearchMemberPayload(item) {
+  const inv = buildMemberInvoiceUrls(item);
+  const priceK = Number(item.field1 || 0) || Math.round(Number(item.total || 0) / 1000);
+  const totalK = Number(item.field2 || 0) || Math.round(Number(item.total || 0) / 1000);
+  return {
+    ok: true,
+    found: true,
+    kind: 'member',
+    id: item.suffix || item.target || item.queue_id,
+    queue_id: item.queue_id,
+    queue_name: item.name,
+    name: item.name,
+    raw_name: item.raw_name,
+    target: item.target,
+    ip: item.target,
+    ip_suffix: item.suffix,
+    suffix: item.suffix,
+    status: item.status,
+    status_label: item.status_label,
+    paid: item.paid,
+    due_date: item.due_date,
+    jatuh_tempo: formatDueDateId(item.due_date),
+    price: priceK,
+    paket_nilai: priceK,
+    paket: item.paket,
+    total: totalK,
+    tagihan_rp: item.total,
+    tagihan: `Rp ${formatNumber(item.total)}`,
+    amount: item.total,
+    wa: item.wa,
+    nowa: item.wa,
+    ...inv,
   };
 }
 
@@ -409,12 +513,20 @@ async function searchCustomerQueues(query, router, opts = {}) {
       const waRaw = parsed.phone;
       const waNorm = normalizeWa(waRaw);
 
+      const rawNameLow = rawName.toLowerCase();
+      const cleanNameLow = cleanName.toLowerCase();
+      const prefixNumMatch = rawName.match(/^(\d+)[.\-\s_]/);
+      const prefixNum = prefixNumMatch ? prefixNumMatch[1] : '';
+      const qNoLeadZero = qStr.replace(/^0+/, '') || qStr;
+      const suffixNoLeadZero = suffix ? suffix.replace(/^0+/, '') : '';
+
       const hit =
         !qStr ||
-        rawName.toLowerCase().includes(qStr) ||
-        cleanName.toLowerCase().includes(qStr) ||
+        rawNameLow.includes(qStr) ||
+        cleanNameLow.includes(qStr) ||
         targetIp === qStr ||
-        (suffix && suffix === qStr.padStart(3, '0')) ||
+        (prefixNum && (prefixNum === qStr || prefixNum === qNoLeadZero)) ||
+        (suffix && (suffix === qStr || suffix === qStr.padStart(3, '0') || (suffixNoLeadZero && suffixNoLeadZero === qNoLeadZero))) ||
         (qDigits.length >= 6 && waNorm && waNorm.includes(qDigits));
 
       if (!hit) continue;
@@ -433,6 +545,8 @@ async function searchCustomerQueues(query, router, opts = {}) {
         paid: parsed.paid,
         due_date: dueDate,
         price: priceRaw,
+        field1: parsed.field1,
+        field2: parsed.field2,
         paket: paketLabel(String(parsed.field1)),
         total: rp,
         amount: rp,
@@ -481,10 +595,56 @@ async function handleShopAction(req, res) {
 
   if (action === 'search') {
     const q = String(req.query.q || req.query.query || req.body.q || req.body.query || '').trim();
-    if (q.length < 2) return res.json({ ok: false, error: 'Masukkan minimal 2 karakter pencarian.' }, 400);
+    if (!q) return res.json({ ok: false, error: 'Masukkan ID pelanggan, nama, IP, atau kode voucher.' }, 400);
     try {
       const items = await searchCustomerQueues(q, router);
-      return res.json({ ok: true, count: items.length, data: items, results: items });
+      if (items.length > 0) {
+        // Prioritaskan exact match ID/suffix/IP/prefix agar hasil paling akurat muncul pertama
+        const qLow = q.toLowerCase();
+        const qNoZero = qLow.replace(/^0+/, '') || qLow;
+        const best =
+          items.find(
+            (it) =>
+              it.target === q ||
+              it.suffix === q.padStart(3, '0') ||
+              (it.suffix && it.suffix.replace(/^0+/, '') === qNoZero) ||
+              it.raw_name.toLowerCase().startsWith(`${qNoZero}.`) ||
+              it.name.toLowerCase() === qLow
+          ) || items[0];
+        const primary = formatSearchMemberPayload(best);
+        return res.json({
+          ...primary,
+          count: items.length,
+          data: items,
+          results: items.map(formatSearchMemberPayload),
+        });
+      }
+
+      // Fallback: cari sebagai kode voucher Hotspot di MikroTik
+      const api = await store.connectRouter(router, 4000);
+      if (api) {
+        try {
+          const users = await api.comm('/ip/hotspot/user/print', { '?name': q });
+          if (Array.isArray(users) && users.length > 0) {
+            const u = users[0];
+            const active = await api.comm('/ip/hotspot/active/print', { '?user': q }).catch(() => []);
+            const isOnline = Array.isArray(active) && active.length > 0;
+            return res.json({
+              ok: true,
+              found: true,
+              kind: 'voucher',
+              name: u.name || q,
+              paket: u.profile || '-',
+              status_label: isOnline ? 'Sedang Aktif (Online)' : (u.uptime && u.uptime !== '0s' ? 'Sudah Dipakai' : 'Siap Digunakan'),
+              aktif_at: isOnline ? `Uptime: ${active[0].uptime || '-'}` : (u.uptime || 'Belum login'),
+            });
+          }
+        } finally {
+          api.disconnect();
+        }
+      }
+
+      return res.json({ ok: false, error: `Pelanggan atau voucher "${q}" tidak ditemukan.` }, 404);
     } catch (err) {
       return res.json({ ok: false, error: err.message }, 503);
     }
@@ -494,16 +654,56 @@ async function handleShopAction(req, res) {
     const gw = makeGateway(router);
     if (!gw) return res.json({ ok: false, error: 'Pembayaran QRIS otomatis sedang tidak aktif.' }, 400);
 
-    const queueId = String(req.body.queue_id || req.body.id || req.query.queue_id || '').trim();
-    const clientName = String(req.body.name || req.body.client_name || 'Pelanggan').trim();
-    const target = ip4(req.body.target || req.body.ip || '') || '';
-    const nowa = String(req.body.wa || req.body.nowa || '').trim();
-    const priceRaw = String(req.body.price || '').trim();
-    const dueDate = String(req.body.due_date || '').trim();
-    const baseAmount = Number(req.body.amount || req.body.total) || invoiceRpRaw(priceRaw);
+    let queueId = String(req.body.queue_id || req.query.queue_id || '').trim();
+    const clientIdHint = String(req.body.id || req.query.id || '').trim();
+    let clientName = String(req.body.name || req.body.client_name || '').trim();
+    let target = ip4(req.body.target || req.body.ip || '') || '';
+    let nowa = String(req.body.wa || req.body.nowa || '').trim();
+    let priceRaw = String(req.body.price || '').trim();
+    let dueDate = String(req.body.due_date || '').trim();
+    let baseAmount = Number(req.body.amount || req.body.total) || invoiceRpRaw(priceRaw);
 
+    // Jika hanya mengirim queue_id / id (seperti Portal Tagihan), baca nominal asli langsung dari MikroTik
+    if (baseAmount < 1000 && (queueId || clientIdHint)) {
+      const api = await store.connectRouter(router, 5000);
+      if (!api) return res.json({ ok: false, error: 'Router MikroTik sedang offline.' }, 503);
+      try {
+        let qRow = null;
+        if (queueId) {
+          const rows = await api.comm('/queue/simple/print', { '?.id': queueId });
+          if (rows && rows[0]) qRow = rows[0];
+        }
+        if (!qRow && clientIdHint) {
+          const matched = await searchCustomerQueues(clientIdHint, router);
+          if (matched.length > 0) {
+            const m = matched[0];
+            queueId = m.queue_id;
+            clientName = clientName || m.name;
+            target = target || m.target;
+            nowa = nowa || m.wa;
+            priceRaw = priceRaw || String(m.price);
+            dueDate = dueDate || m.due_date;
+            baseAmount = m.total;
+          }
+        } else if (qRow) {
+          const parsed = parseQueueComment(qRow.comment);
+          if (!parsed) return res.json({ ok: false, error: 'Format tagihan queue tidak valid.' }, 400);
+          if (parsed.paid) return res.json({ ok: false, error: 'Tagihan pelanggan ini sudah berstatus LUNAS.' }, 400);
+          clientName = clientName || cleanQueueName(qRow.name);
+          target = target || ip4(qRow.target) || '';
+          nowa = nowa || parsed.phone || '';
+          priceRaw = priceRaw || String(parsed.field2);
+          dueDate = dueDate || parsed.date || '';
+          baseAmount = parsed.amountRp;
+        }
+      } finally {
+        api.disconnect();
+      }
+    }
+
+    if (!clientName) clientName = 'Pelanggan';
     if (baseAmount < 1000) {
-      return res.json({ ok: false, error: 'Nominal tagihan tidak valid.' }, 400);
+      return res.json({ ok: false, error: 'Nominal tagihan tidak valid atau pelanggan tidak ditemukan.' }, 400);
     }
 
     const orderId = `KWH-${nowDate().replace(/-/g, '').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -557,7 +757,7 @@ async function handleShopAction(req, res) {
     const gw = makeGateway(router);
     if (!gw) return res.json({ ok: false, error: 'Pembayaran QRIS otomatis sedang tidak aktif.' }, 400);
 
-    const paketId = Number(req.body.paket_id || req.query.paket_id || 0);
+    const paketId = Number(req.body.paket_id || req.body.paket || req.query.paket_id || req.query.paket || 0);
     const paket = store.getPaketById(paketId);
     if (!paket) return res.json({ ok: false, error: 'Paket tidak ditemukan.' }, 404);
 
@@ -565,7 +765,7 @@ async function handleShopAction(req, res) {
     if (baseAmount < 1000) return res.json({ ok: false, error: 'Harga paket tidak valid.' }, 400);
 
     const jenis = String(req.body.jenis || paket.type || 'hotspot').trim().toLowerCase();
-    const clientName = String(req.body.name || req.body.client_name || paket.name || 'Pembeli').trim();
+    const clientName = String(req.body.name || req.body.nama || req.body.client_name || paket.name || 'Pembeli').trim();
     const nowa = String(req.body.wa || req.body.nowa || '').trim();
     const orderId = `BUY-${nowDate().replace(/-/g, '').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
@@ -640,6 +840,7 @@ async function handleShopAction(req, res) {
 
     return res.json({
       ok: true,
+      paid: String(order.status).toLowerCase() === 'paid',
       order_id: order.order_id,
       status: order.status,
       kind: order.kind,
@@ -655,11 +856,12 @@ async function handleShopAction(req, res) {
 
   if (action === 'ticket') {
     const type = String(req.body.type || 'psb').trim().toLowerCase();
-    const customerName = String(req.body.name || req.body.customer_name || '').trim();
+    const customerName = String(req.body.name || req.body.nama || req.body.customer_name || '').trim();
     const phone = String(req.body.phone || req.body.wa || '').trim();
-    const address = String(req.body.address || '').trim();
-    const packageName = String(req.body.package_name || req.body.paket || '').trim();
-    const description = String(req.body.description || req.body.keluhan || '').trim();
+    const address = String(req.body.address || req.body.alamat || '').trim();
+    const packageName = String(req.body.package_name || req.body.paket_nama || req.body.paket || '').trim();
+    const packageAmount = Number(req.body.package_amount || req.body.paket_harga || 0) || 0;
+    const description = String(req.body.description || req.body.keluhan || req.body.catatan || '').trim();
 
     if (!customerName || !phone) {
       return res.json({ ok: false, error: 'Nama dan nomor WhatsApp wajib diisi.' }, 400);
@@ -671,6 +873,7 @@ async function handleShopAction(req, res) {
       phone,
       address,
       package_name: packageName,
+      package_amount: packageAmount,
       description,
       source: 'portal',
       router_id: Number(router.id || 0),
@@ -711,7 +914,9 @@ function renderTagihanPortal(req, res) {
   }
 
   const inject = `<base href="/">\n<script>window.APP_CONFIG = ${JSON.stringify(cfg)};</script>`;
-  if (html.includes('<head>')) {
+  if (html.includes('{{APP_CONFIG}}')) {
+    html = html.replace('{{APP_CONFIG}}', inject);
+  } else if (html.includes('<head>')) {
     html = html.replace('<head>', `<head>\n${inject}`);
   } else {
     html = `${inject}\n${html}`;
@@ -845,15 +1050,19 @@ async function handlePppEndpoint(req, res) {
     }
   }
 
-  // GET: detect customer queue by IP
+  // GET: detect customer queue by IP (used by Portal Tagihan / error.html auto-isolir view)
   if (!clientIp) {
-    return res.json({ ok: false, error: 'IP tidak terdeteksi', ip: '' }, 400);
+    return res.json({ ok: true, ip: '', found: false });
   }
   try {
     const list = await searchCustomerQueues(clientIp, router);
-    return res.json({ ok: true, ip: clientIp, found: list.length > 0, data: list[0] || null });
+    if (list.length > 0) {
+      const payload = formatSearchMemberPayload(list[0]);
+      return res.json({ ...payload, ip: clientIp, found: true, data: payload });
+    }
+    return res.json({ ok: true, ip: clientIp, found: false, data: null });
   } catch (err) {
-    return res.json({ ok: false, error: err.message, ip: clientIp }, 503);
+    return res.json({ ok: false, error: err.message, ip: clientIp, found: false }, 503);
   }
 }
 

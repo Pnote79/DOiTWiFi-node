@@ -1,6 +1,6 @@
 {
-  "version": "2.4.6",
+  "version": "2.4.7",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Full PHP-parity Backup & Restore with storage/mikrotik.sqlite daily 00:00 WIB MikroTik export, real-time DB change watcher & encrypted AES-256-GCM auto-upload to Pnote79/doitwifi-storage-private"
+  "changelog": "Auto-delete Telegram notifications every 15 minutes (tg_sent_messages sweeper), fix Portal Tagihan / error.html Cek ID Pelanggan, Buy Voucher QRIS, Pay Invoice QRIS & auto-isolir detection"
 }

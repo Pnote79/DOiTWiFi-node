@@ -394,6 +394,10 @@ async function handleMikrotikRpc(req, res) {
     if (req.body.telegram_bot_mode) {
       store.setSetting('telegram_bot_mode', String(req.body.telegram_bot_mode).trim());
     }
+    if (req.body.telegram_auto_clean_min !== undefined) {
+      const m = Math.max(0, Math.min(1440, Number(req.body.telegram_auto_clean_min) || 0));
+      store.setSetting('telegram_auto_clean_min', String(m));
+    }
 
     if (router && router.id) {
       store.app().prepare('UPDATE mikrotik_devices SET tg_bot_token=?, tg_chat_id=? WHERE id=?').run(token, chatId, router.id);

@@ -27,6 +27,7 @@ const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector')
 const { registerSellerRoutes } = require('./modules/seller');
 const { registerBotRoutes, startBotPolling, stopBotPolling, getBotRuntimeStatus } = require('./modules/bot');
 const { startBackupDaemon, stopBackupDaemon } = require('./lib/backupEngine');
+const { startTelegramAutoClean, stopTelegramAutoClean } = require('./lib/telegram');
 
 const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -89,12 +90,14 @@ server.listen(PORT, HOST, () => {
   console.log(`[DOiTWiFi-Node v${APP_VERSION}] listening on http://${HOST}:${PORT}`);
   startBotPolling();
   startBackupDaemon();
+  startTelegramAutoClean();
 });
 
 function shutdown(sig) {
   console.log(`[DOiTWiFi-Node] received ${sig}, shutting down...`);
   stopBotPolling();
   stopBackupDaemon();
+  stopTelegramAutoClean();
   clearInterval(sweepTimer);
   server.close(() => {
     store.close();

@@ -484,13 +484,17 @@ function renderAdminSettings(req, res) {
               <input type="text" class="form-control form-control-sm" id="teletoken" name="teletoken" placeholder="123456:ABC-DEF..." value="${e(tg.token)}">
             </div>
             <div class="form-row">
-              <div class="form-group col-md-6 mb-2">
+              <div class="form-group col-md-5 mb-2">
                 <label class="small font-weight-bold">Admin Chat ID</label>
                 <input type="text" class="form-control form-control-sm" id="telechatid" name="chat_id" placeholder="123456789 / -100..." value="${e(tg.chatId)}">
               </div>
-              <div class="form-group col-md-6 mb-2">
+              <div class="form-group col-md-4 mb-2">
                 <label class="small font-weight-bold">API Base URL</label>
                 <input type="text" class="form-control form-control-sm" id="teleapiurl" name="telegram_api_url" value="${e(tg.apiUrl)}">
+              </div>
+              <div class="form-group col-md-3 mb-2">
+                <label class="small font-weight-bold" title="0 = tidak dihapus otomatis">Auto-Hapus (mnt)</label>
+                <input type="number" class="form-control form-control-sm" name="telegram_auto_clean_min" min="0" max="1440" value="${e(s.telegram_auto_clean_min ?? '15')}">
               </div>
             </div>
             <div class="form-group mb-2">

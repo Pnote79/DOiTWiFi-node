@@ -37,7 +37,85 @@ function ensureWebhookSecret() {
   return sec;
 }
 
-async function tgRequest(method, params, cfg = null, timeoutMs = 15000) {
+function ensureTgCleanTable() {
+  try {
+    store.app().exec(`
+      CREATE TABLE IF NOT EXISTS tg_sent_messages (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id      TEXT NOT NULL,
+        message_id   INTEGER NOT NULL,
+        delete_at_ts INTEGER NOT NULL,
+        created_at   DATETIME NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_tg_sent_del ON tg_sent_messages(delete_at_ts);
+    `);
+  } catch {}
+}
+
+function getAutoCleanMinutes() {
+  const raw = store.getSetting('telegram_auto_clean_min', '15');
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.min(1440, Math.floor(n)) : 15;
+}
+
+function trackSentMessage(chatId, messageId, customSeconds = null) {
+  if (!chatId || !messageId) return;
+  const mins = getAutoCleanMinutes();
+  const ttlSec = customSeconds !== null ? Number(customSeconds) : mins * 60;
+  if (!ttlSec || ttlSec <= 0) return;
+  try {
+    ensureTgCleanTable();
+    const deleteAt = Math.floor(Date.now() / 1000) + ttlSec;
+    store
+      .app()
+      .prepare('INSERT INTO tg_sent_messages (chat_id, message_id, delete_at_ts, created_at) VALUES (?, ?, ?, ?)')
+      .run(String(chatId), Number(messageId), deleteAt, nowDateTime());
+  } catch {}
+}
+
+async function sweepExpiredTelegramMessages() {
+  ensureTgCleanTable();
+  const cfg = loadTelegramConfig();
+  if (!cfg.token) return { swept: 0 };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const due = store
+    .app()
+    .prepare('SELECT id, chat_id, message_id FROM tg_sent_messages WHERE delete_at_ts <= ? ORDER BY delete_at_ts ASC LIMIT 30')
+    .all(nowSec);
+  if (!due.length) return { swept: 0 };
+
+  let swept = 0;
+  const delStmt = store.app().prepare('DELETE FROM tg_sent_messages WHERE id = ?');
+  for (const row of due) {
+    try {
+      await tgRequest('deleteMessage', { chat_id: row.chat_id, message_id: row.message_id }, cfg, 6000, { keep: true });
+      swept++;
+    } catch {}
+    try { delStmt.run(row.id); } catch {}
+  }
+  return { swept };
+}
+
+let tgCleanTimer = null;
+
+function startTelegramAutoClean() {
+  if (tgCleanTimer) return;
+  ensureTgCleanTable();
+  setTimeout(() => { sweepExpiredTelegramMessages().catch(() => {}); }, 10000).unref();
+  tgCleanTimer = setInterval(() => {
+    sweepExpiredTelegramMessages().catch(() => {});
+  }, 60 * 1000);
+  tgCleanTimer.unref();
+}
+
+function stopTelegramAutoClean() {
+  if (tgCleanTimer) {
+    clearInterval(tgCleanTimer);
+    tgCleanTimer = null;
+  }
+}
+
+async function tgRequest(method, params, cfg = null, timeoutMs = 15000, opts = {}) {
   const c = cfg || loadTelegramConfig();
   if (!c.token) return { ok: false, description: 'Bot Token belum diisi.' };
   const url = `${c.apiUrl || 'https://api.telegram.org'}/bot${c.token}/${method}`;
@@ -48,7 +126,19 @@ async function tgRequest(method, params, cfg = null, timeoutMs = 15000) {
       body: JSON.stringify(params || {}),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    return await resp.json();
+    const json = await resp.json();
+    if (
+      json &&
+      json.ok &&
+      !opts.keep &&
+      (method === 'sendMessage' || method === 'sendPhoto' || method === 'sendDocument') &&
+      json.result &&
+      json.result.message_id
+    ) {
+      const cid = json.result.chat?.id || params?.chat_id;
+      trackSentMessage(cid, json.result.message_id, opts.autoDeleteSec ?? null);
+    }
+    return json;
   } catch (err) {
     return { ok: false, description: err.message };
   }
@@ -67,7 +157,10 @@ async function tgSendMessage(text, opts = {}, router = null) {
   };
   if (opts.reply_markup) payload.reply_markup = opts.reply_markup;
 
-  const res = await tgRequest('sendMessage', payload, cfg);
+  const res = await tgRequest('sendMessage', payload, cfg, 15000, {
+    keep: Boolean(opts.keep),
+    autoDeleteSec: opts.autoDeleteSec ?? null,
+  });
   return {
     ok: Boolean(res && res.ok),
     msg: res && res.ok ? 'Pesan Telegram terkirim.' : res?.description || 'Gagal mengirim pesan Telegram.',
@@ -155,4 +248,8 @@ module.exports = {
   shopTgDeletePendingOrderMessages,
   shopNotifyOrderPaid,
   shopNotifyOrderFailed,
+  startTelegramAutoClean,
+  stopTelegramAutoClean,
+  sweepExpiredTelegramMessages,
+  getAutoCleanMinutes,
 };
