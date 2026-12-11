@@ -21,10 +21,12 @@ const { registerAdminPaymentSellerRoutes } = require('./modules/adminPaymentSell
 const { registerBillingInvoiceRoutes } = require('./modules/billingInvoice');
 const { registerNetmapTeknisiRoutes } = require('./modules/netmapTeknisi');
 const { registerAdminPhase2Routes } = require('./modules/adminPhase2');
+const { registerAdminBackupRoutes } = require('./modules/adminBackup');
 const { registerAdminUpdateRoutes } = require('./modules/adminUpdate');
 const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector');
 const { registerSellerRoutes } = require('./modules/seller');
 const { registerBotRoutes, startBotPolling, stopBotPolling, getBotRuntimeStatus } = require('./modules/bot');
+const { startBackupDaemon, stopBackupDaemon } = require('./lib/backupEngine');
 
 const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -61,6 +63,7 @@ registerAdminPaymentSellerRoutes(router);
 registerBillingInvoiceRoutes(router);
 registerNetmapTeknisiRoutes(router);
 registerAdminPhase2Routes(router);
+registerAdminBackupRoutes(router);
 registerAdminUpdateRoutes(router);
 registerHotspotConnectorRoutes(router);
 registerSellerRoutes(router);
@@ -85,11 +88,13 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[DOiTWiFi-Node v${APP_VERSION}] listening on http://${HOST}:${PORT}`);
   startBotPolling();
+  startBackupDaemon();
 });
 
 function shutdown(sig) {
   console.log(`[DOiTWiFi-Node] received ${sig}, shutting down...`);
   stopBotPolling();
+  stopBackupDaemon();
   clearInterval(sweepTimer);
   server.close(() => {
     store.close();

@@ -659,7 +659,6 @@ function handleAdminUpdate(req, res) {
 function registerAdminPhase2Routes(router) {
   router.all('/simple/admin/media', handleAdminMedia);
   router.all('/simple/admin/routers', handleAdminRoutersFull);
-  router.all('/simple/admin/backup', handleAdminBackup);
 }
 
 module.exports = { registerAdminPhase2Routes, loadMediaConfig };

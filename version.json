@@ -1,6 +1,6 @@
 {
-  "version": "2.4.5",
+  "version": "2.4.6",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Income Dashboard per Bulan/Tahun from MikroTik /system/script (Voucher mikhmon + Bulanan doitwifi), fix Telegram Bot voucher cost deduction (use modal price, remove profit display) & allowEmpty unpaid bill listing"
+  "changelog": "Full PHP-parity Backup & Restore with storage/mikrotik.sqlite daily 00:00 WIB MikroTik export, real-time DB change watcher & encrypted AES-256-GCM auto-upload to Pnote79/doitwifi-storage-private"
 }

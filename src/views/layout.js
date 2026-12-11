@@ -186,7 +186,7 @@ window.DOIT_ROUTER_ID  = ${activeRid};
 window.DOIT_SW_URL     = "/sw-notif.js";
 window.DOIT_APP_ICON   = "${DEFAULT_FAVICON}";
 window.DOIT_UPDATE_URL = ${isSuperAdmin ? '"/simple/admin/update"' : 'null'};
-window.DOIT_BACKUP_URL = null;
+window.DOIT_BACKUP_URL = ${isSuperAdmin ? '"/simple/admin/backup"' : 'null'};
 ${
   isSuperAdmin && sidebarRouterCsrf
     ? `(function () {
