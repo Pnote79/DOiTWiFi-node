@@ -1,6 +1,7 @@
-{
-  "version": "2.4.7",
+﻿{
+  "version": "2.4.8",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Auto-delete Telegram notifications every 15 minutes (tg_sent_messages sweeper), fix Portal Tagihan / error.html Cek ID Pelanggan, Buy Voucher QRIS, Pay Invoice QRIS & auto-isolir detection"
+  "changelog": "Seller detail voucher lengkap: gabung ip/hotspot user+host+active, ip/arp, dhcp lease, ip/address dan system/script mikhmon (expired) dengan paritas PHP"
 }
+

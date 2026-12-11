@@ -171,64 +171,571 @@ function sellerGetRecentBillings(userId, limit = 30) {
   }
 }
 
+function fmtNumId(num, decimals = 0) {
+  const fixed = (Number(num) || 0).toFixed(decimals);
+  const [intPart, decPart] = fixed.split('.');
+  const withDots = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return decimals > 0 ? `${withDots},${decPart}` : withDots;
+}
+
+function sellerFmtBytes(bytes) {
+  const b = Math.max(0, Number(bytes) || 0);
+  if (b >= 1073741824) return `${fmtNumId(b / 1073741824, 2)} GB`;
+  if (b >= 1048576) return `${fmtNumId(b / 1048576, 1)} MB`;
+  if (b >= 1024) return `${fmtNumId(b / 1024, 0)} KB`;
+  return `${Math.trunc(b)} B`;
+}
+
+function ipToInt(ip) {
+  const parts = String(ip || '').trim().split('.');
+  if (parts.length !== 4) return null;
+  let res = 0;
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return null;
+    const n = Number(p);
+    if (n < 0 || n > 255) return null;
+    res = ((res << 8) | n) >>> 0;
+  }
+  return res;
+}
+
+function sellerIpInCidr(ip, cidr) {
+  const s = String(cidr || '');
+  const idx = s.indexOf('/');
+  if (idx < 0) return false;
+  const net = s.slice(0, idx).trim();
+  const bits = Number(s.slice(idx + 1).trim());
+  const ipInt = ipToInt(ip);
+  const netInt = ipToInt(net);
+  if (ipInt === null || netInt === null || !Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const mask = bits === 0 ? 0 : ((0xffffffff << (32 - bits)) >>> 0);
+  return ((ipInt & mask) >>> 0) === ((netInt & mask) >>> 0);
+}
+
+function sellerNormalizeSortDate(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s === '-') return '0000-00-00 00:00:00';
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}$/.test(s)) return `${s}:00`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return `${s} 00:00:00`;
+  const ts = Date.parse(s);
+  if (!Number.isNaN(ts)) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+  return '0000-00-00 00:00:00';
+}
+
+function isValidMac(mac) {
+  return Boolean(mac && mac !== '00:00:00:00:00:00');
+}
+
+function parseSellerCommentMeta(cmt) {
+  const s = String(cmt || '').trim();
+  if (!s) return null;
+  if (s.includes('|')) {
+    const parts = s.split('|').map((p) => p.trim());
+    const seller = String(parts[1] || '').trim();
+    const sellPrice = Number(String(parts[2] || '0').replace(/\D+/g, '')) || 0;
+    const genDate = String(parts[3] || '').trim();
+    return { prefix: String(parts[0] || '').trim(), seller, sellPrice, genDate };
+  }
+  // Legacy Node format fallback: slr-<seller>-YYYY-MM-DD-HH:MM:SS-price
+  const leg = s.match(/^slr-([^-]+)-(\d{4}-\d{2}-\d{2})-(\d{2}:\d{2}:\d{2})-(\d+)$/i);
+  if (leg) {
+    return {
+      prefix: 'slr',
+      seller: leg[1].trim(),
+      sellPrice: Number(leg[4]) || 0,
+      genDate: `${leg[2]} ${leg[3].slice(0, 5)}`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Ambil riwayat voucher live & expired dari MikroTik untuk seller aktif (100% parity PHP):
+ *  1. /ip/hotspot/user        -> Belum Terpakai / Aktif / Kuota / MAC / Exp comment
+ *  2. /system/script (mikhmon)-> Sudah pernah login (Aktif/Online jika masih di user, Expired/Tidak Aktif jika hanya di script)
+ *  3. /ip/hotspot/active      -> Status Online, Uptime sesi aktif, IP aktif, Server aktif, trafik aktif
+ *  4. /ip/hotspot/host        -> Lokasi (Hotspot Server) berdasarkan MAC / IP / to-address
+ *  5. /ip/dhcp-server/lease   -> Perangkat (host-name / comment) & MAC
+ *  6. /ip/arp                 -> Fallback Perangkat (comment / ARP · interface) & MAC
+ *  7. /ip/address + /ip/hotspot -> Login Pertama (pemetaan subnet CIDR first_ip -> Hotspot Server)
+ */
 async function fetchMikrotikSellerVouchers(user, router) {
-  const api = await store.connectRouter(router, 5000);
-  if (!api) return { ok: false, source: 'offline', error: 'Router MikroTik tidak terhubung.', counts: { all: 0, belum_terpakai: 0, aktif: 0, tidak_aktif: 0 }, vouchers: [] };
-  try {
-    const [hsUsers, hsActive] = await Promise.all([
-      api.comm('/ip/hotspot/user/print'),
-      api.comm('/ip/hotspot/active/print'),
-    ]);
-    const activeMap = new Map(hsActive.map((a) => [String(a.user || ''), a]));
-    const unameLow = String(user.username || '').toLowerCase();
-    const isAdmin = String(user.role || '').toLowerCase() === 'admin';
-    const localLogs = sellerGetRecentVouchers(user.id, 200);
-    const localCodes = new Set(localLogs.map((l) => String(l.voucher_code || '')));
+  const emptyCounts = { all: 0, belum_terpakai: 0, aktif: 0, tidak_aktif: 0 };
+  if (!router || !router.host || !router.username) {
+    return { ok: false, source: 'mikrotik', error: 'Konfigurasi MikroTik belum lengkap.', counts: emptyCounts, vouchers: [] };
+  }
 
-    const counts = { all: 0, belum_terpakai: 0, aktif: 0, tidak_aktif: 0 };
-    const vouchers = [];
+  // Peta profil DB untuk fallback harga jual, modal, limit_bytes, validity, dan label
+  const profileDb = new Map();
+  for (const pkg of sellerGetPackages()) {
+    const pKey = String(pkg.profile || '').trim().toLowerCase();
+    if (pKey) profileDb.set(pKey, pkg);
+  }
 
-    for (const u of hsUsers) {
-      const code = String(u.name || '');
-      if (!code || code === 'default-trial') continue;
-      const cmt = String(u.comment || '');
-      const mine = isAdmin || localCodes.has(code) || cmt.toLowerCase().includes(unameLow);
-      if (!mine) continue;
+  // Fallback peta log lokal milik seller ini
+  const localByCode = new Map();
+  for (const l of sellerGetRecentVouchers(user.id, 500)) {
+    const c = String(l.voucher_code || '').trim();
+    if (c && !localByCode.has(c)) localByCode.set(c, l);
+  }
 
-      const act = activeMap.get(code);
-      const uptime = String(u.uptime || '0s');
-      const dis = u.disabled === 'true';
-      let status = 'belum_terpakai';
-      if (act) status = 'aktif';
-      else if (dis || (uptime !== '0s' && uptime !== '')) status = 'tidak_aktif';
+  const api = await store.connectRouter(router, 12000);
+  if (!api) {
+    return {
+      ok: false,
+      source: 'mikrotik',
+      error: `Gagal terhubung ke MikroTik (${router.host}:${router.port || 8728}).`,
+      counts: emptyCounts,
+      vouchers: [],
+    };
+  }
 
-      counts.all++;
-      counts[status]++;
-
-      const bytesTotal = Number(u['bytes-in'] || 0) + Number(u['bytes-out'] || 0);
-      vouchers.push({
-        code,
-        voucher_code: code,
-        status,
-        profile: u.profile || '-',
-        profile_name: u.profile || '-',
-        seller: user.username,
-        uptime: act ? act.uptime || uptime : uptime,
-        limit_uptime: u['limit-uptime'] || '-',
-        generate_at: cmt.slice(0, 26) || '-',
-        exp: u['limit-uptime'] || '-',
-        mac: act ? act['mac-address'] || '-' : u['mac-address'] || '-',
-        device: act ? act.address || '-' : '-',
-        location: act ? act.server || '-' : u.server || 'all',
-        quota: bytesTotal > 0 ? formatBytes(bytesTotal) : '0 B',
-        comment: cmt,
-      });
+  const safeList = async (cmd, proplist) => {
+    try {
+      const r = await api.comm(cmd, proplist ? { '.proplist': proplist } : {});
+      return Array.isArray(r) ? r : [];
+    } catch {
+      return [];
     }
+  };
 
-    return { ok: true, source: 'mikrotik', error: '', counts, vouchers: vouchers.slice(0, 250) };
+  let rawUsers = [];
+  let rawScripts = [];
+  let rawActive = [];
+  let rawHosts = [];
+  let rawLeases = [];
+  let rawArp = [];
+  let rawAddrs = [];
+  let rawHsSrv = [];
+
+  try {
+    rawUsers = await safeList(
+      '/ip/hotspot/user/print',
+      '.id,name,profile,mac-address,uptime,bytes-in,bytes-out,limit-uptime,limit-bytes-total,disabled,comment'
+    );
+    rawScripts = await safeList('/system/script/print', 'name,comment');
+    rawActive = await safeList('/ip/hotspot/active/print', 'user,address,mac-address,uptime,server,bytes-in,bytes-out');
+    rawHosts = await safeList('/ip/hotspot/host/print', 'mac-address,address,to-address,server');
+    rawLeases = await safeList('/ip/dhcp-server/lease/print', 'mac-address,active-mac-address,host-name,address,active-address,comment');
+    rawArp = await safeList('/ip/arp/print', 'address,mac-address,interface,comment');
+    rawAddrs = await safeList('/ip/address/print', 'address,network,interface,disabled');
+    rawHsSrv = await safeList('/ip/hotspot/print', 'name,interface,disabled');
   } finally {
     api.disconnect();
   }
+
+  // 1. Index Hotspot User
+  const usersByCode = new Map();
+  for (const u of rawUsers) {
+    const nm = String(u.name || '').trim();
+    if (nm) usersByCode.set(nm, u);
+  }
+
+  // 2. Index Hotspot Active
+  const activeByUser = new Map();
+  for (const a of rawActive) {
+    const un = String(a.user || '').trim();
+    if (un) activeByUser.set(un, a);
+  }
+
+  // 3. Index Hotspot Host (Lokasi Server + fallback MAC by IP)
+  const hostByMac = new Map();
+  const hostByIp = new Map();
+  const macByIp = new Map();
+  for (const h of rawHosts) {
+    const srv = String(h.server || '').trim();
+    const m = String(h['mac-address'] || '').trim().toUpperCase();
+    if (srv && isValidMac(m)) hostByMac.set(m, srv);
+    for (const ipK of ['address', 'to-address']) {
+      const ipV = String(h[ipK] || '').trim();
+      if (!ipV) continue;
+      if (srv) hostByIp.set(ipV, srv);
+      if (isValidMac(m) && !macByIp.has(ipV)) macByIp.set(ipV, m);
+    }
+  }
+
+  // 4. Index Perangkat dari DHCP Lease & ARP
+  const deviceByMac = new Map();
+  const deviceByIp = new Map();
+  for (const l of rawLeases) {
+    let label = String(l['host-name'] || '').trim();
+    if (!label) label = String(l.comment || '').trim();
+    const leaseMacs = [];
+    for (const mk of ['mac-address', 'active-mac-address']) {
+      const m = String(l[mk] || '').trim().toUpperCase();
+      if (isValidMac(m)) leaseMacs.push(m);
+    }
+    const leaseIps = [];
+    for (const ipK of ['address', 'active-address']) {
+      const ipV = String(l[ipK] || '').trim();
+      if (ipV) leaseIps.push(ipV);
+    }
+    if (leaseMacs.length > 0) {
+      for (const ipV of leaseIps) {
+        if (!macByIp.has(ipV)) macByIp.set(ipV, leaseMacs[0]);
+      }
+    }
+    if (!label) continue;
+    for (const m of leaseMacs) {
+      if (!deviceByMac.has(m)) deviceByMac.set(m, label);
+    }
+    for (const ipV of leaseIps) {
+      if (!deviceByIp.has(ipV)) deviceByIp.set(ipV, label);
+    }
+  }
+  for (const arp of rawArp) {
+    const cmt = String(arp.comment || '').trim();
+    const ifc = String(arp.interface || '').trim();
+    const lbl = cmt || (ifc ? `ARP · ${ifc}` : '');
+    const m = String(arp['mac-address'] || '').trim().toUpperCase();
+    const ipV = String(arp.address || '').trim();
+    if (ipV && isValidMac(m) && !macByIp.has(ipV)) macByIp.set(ipV, m);
+    if (!lbl) continue;
+    if (isValidMac(m) && !deviceByMac.has(m)) deviceByMac.set(m, lbl);
+    if (ipV && !deviceByIp.has(ipV)) deviceByIp.set(ipV, lbl);
+  }
+
+  // 5. Index IP Subnet -> Interface -> Hotspot Server (untuk Login Pertama)
+  const hsByInterface = new Map();
+  for (const hs of rawHsSrv) {
+    const ifc = String(hs.interface || '').trim();
+    const sn = String(hs.name || '').trim();
+    if (ifc && sn && !hsByInterface.has(ifc)) hsByInterface.set(ifc, sn);
+  }
+
+  const ipSubnets = [];
+  for (const ad of rawAddrs) {
+    if (String(ad.disabled || 'false') === 'true') continue;
+    const cidr = String(ad.address || '').trim();
+    const ifc = String(ad.interface || '').trim();
+    if (!cidr || !cidr.includes('/') || !ifc) continue;
+    const prefix = Number(cidr.split('/')[1]) || 0;
+    ipSubnets.push({
+      cidr,
+      prefix,
+      iface: ifc,
+      server: hsByInterface.get(ifc) || ifc,
+    });
+  }
+  ipSubnets.sort((a, b) => b.prefix - a.prefix);
+
+  const resolveServerByIp = (ip) => {
+    const s = String(ip || '').trim();
+    if (!s) return '';
+    for (const sub of ipSubnets) {
+      if (sellerIpInCidr(s, sub.cidr)) return sub.server;
+    }
+    return '';
+  };
+
+  const calcQuota = (u, act, pkg) => {
+    if (u) {
+      const uUsed = (Number(u['bytes-in']) || 0) + (Number(u['bytes-out']) || 0);
+      const aUsed = act ? (Number(act['bytes-in']) || 0) + (Number(act['bytes-out']) || 0) : 0;
+      const used = uUsed > 0 ? uUsed : aUsed;
+      const limit = Number(u['limit-bytes-total']) || 0;
+      if (limit > 0) return `${sellerFmtBytes(used)} / ${sellerFmtBytes(limit)}`;
+      if (used > 0) return `${sellerFmtBytes(used)} / Unlimited`;
+      if (pkg && Number(pkg.limit_bytes || 0) > 0) {
+        return `0 B / ${fmtNumId(pkg.limit_bytes, 2)} GB`;
+      }
+      return 'Unlimited';
+    }
+    if (pkg && Number(pkg.limit_bytes || 0) > 0) {
+      return `${Number(pkg.limit_bytes)} GB`;
+    }
+    return '-';
+  };
+
+  const sellerTarget = String(user.username || '').trim().toLowerCase();
+  const itemsByCode = new Map();
+
+  // -------------------------------------------------------------------------
+  // SUMBER 2: /system/script (comment=mikhmon — voucher yang sudah pernah login & expired)
+  // Format: 2025-10-06-|-17:00:54-|-1D5C-|-1500-|-10.10.8.242-|-B4:9D:02:E2:62:61-|-1d-|-1-HARI-|-vc-apk|root|2000|2025-10-06
+  // -------------------------------------------------------------------------
+  for (const scr of rawScripts) {
+    const sname = String(scr.name || '').trim();
+    const scrCmtLow = String(scr.comment || '').trim().toLowerCase();
+    if (!sname.includes('-|-')) continue;
+    const parts = sname.split('-|-');
+    if (parts.length < 9 && !scrCmtLow.includes('mikhmon')) continue;
+
+    const loginDate = String(parts[0] || '').trim();
+    const loginTime = String(parts[1] || '').trim();
+    const code = String(parts[2] || '').trim();
+    const costPrice = Number(String(parts[3] || '0').replace(/\D+/g, '')) || 0;
+    const firstIp = String(parts[4] || '').trim();
+    const scriptMac = String(parts[5] || '').trim().toUpperCase();
+    const validity = String(parts[6] || '').trim();
+    const profile = String(parts[7] || '').trim();
+    const origCmt = String(parts[8] || '').trim();
+
+    if (!code) continue;
+
+    const meta = parseSellerCommentMeta(origCmt);
+    const localLog = localByCode.get(code) || null;
+    let cSeller = meta ? meta.seller : '';
+    let cSellPrice = meta ? meta.sellPrice : 0;
+    let cGenDate = meta ? meta.genDate : '';
+
+    if (cSeller) {
+      if (cSeller.toLowerCase() !== sellerTarget) continue;
+    } else if (localLog) {
+      cSeller = String(user.username || '');
+      cSellPrice = Number(localLog.sell_price || 0);
+      cGenDate = String(localLog.created_at || '');
+    } else {
+      continue;
+    }
+
+    const uRaw = usersByCode.get(code) || null;
+    const uRawCmt = String(uRaw?.comment || '').trim();
+    const uRawPre = uRawCmt.slice(0, 2).toLowerCase();
+    // Jika user di /ip/hotspot/user masih ber-comment vc-/up- (kode sama dibuat ulang & belum dipakai),
+    // maka entri script lama ini dianggap Tidak Aktif agar tidak menimpa voucher baru yang Belum Terpakai.
+    const uIsUnusedReissue = Boolean(uRaw && uRawCmt.includes('|') && (uRawPre === 'vc' || uRawPre === 'up'));
+    const u = uIsUnusedReissue ? null : uRaw;
+    const act = u ? activeByUser.get(code) || null : null;
+    const profUse = (u && String(u.profile || '').trim()) || profile || 'default';
+    const pkg = profileDb.get(profUse.toLowerCase()) || null;
+
+    const sellPrice = cSellPrice > 0 ? cSellPrice : Number(pkg?.amount || 0);
+    const costUse = costPrice > 0 ? costPrice : Number(pkg?.cost ?? sellPrice);
+    const profit = Math.max(0, sellPrice - costUse);
+
+    let status, statusGroup, statusLabel, expDate, uptime;
+    if (u) {
+      const uCmt = String(u.comment || '').trim();
+      const isDis = String(u.disabled || 'false') === 'true';
+      if (act) {
+        status = 'online';
+        statusGroup = 'aktif';
+        statusLabel = 'Online';
+      } else if (isDis) {
+        status = 'tidak_aktif';
+        statusGroup = 'tidak_aktif';
+        statusLabel = 'Nonaktif';
+      } else {
+        status = 'aktif';
+        statusGroup = 'aktif';
+        statusLabel = 'Aktif';
+      }
+      expDate = uCmt || 'Sesuai Profil';
+      uptime = String(act?.uptime || u.uptime || '0s').trim() || '0s';
+    } else {
+      status = 'tidak_aktif';
+      statusGroup = 'tidak_aktif';
+      statusLabel = 'Tidak Aktif';
+      expDate = 'Expired / Terhapus';
+      uptime = '-';
+    }
+
+    const curIp = String(act?.address || firstIp || '').trim();
+
+    // MAC Address: prioritas /ip/hotspot/user -> active -> script -> host/lease/arp by IP
+    const userMac = String(u?.['mac-address'] || '').trim().toUpperCase();
+    const actMac = String(act?.['mac-address'] || '').trim().toUpperCase();
+    const ipFallbackMac = (curIp && macByIp.get(curIp)) || (firstIp && macByIp.get(firstIp)) || '';
+    const mac = isValidMac(userMac)
+      ? userMac
+      : isValidMac(actMac)
+        ? actMac
+        : isValidMac(scriptMac)
+          ? scriptMac
+          : isValidMac(ipFallbackMac)
+            ? ipFallbackMac
+            : '-';
+
+    const firstServer = resolveServerByIp(firstIp);
+    const firstLogin = `${loginDate} ${loginTime}`.trim();
+    const login1Text = firstServer && firstIp
+      ? `${firstServer} (${firstIp})`
+      : firstIp || '-';
+
+    // Perangkat (DHCP lease / ARP)
+    let device = '-';
+    if (mac !== '-' && deviceByMac.has(mac)) device = deviceByMac.get(mac);
+    else if (curIp && deviceByIp.has(curIp)) device = deviceByIp.get(curIp);
+    else if (firstIp && deviceByIp.has(firstIp)) device = deviceByIp.get(firstIp);
+
+    // Lokasi (/ip/hotspot/host server -> active server)
+    let lokasi = '-';
+    if (mac !== '-' && hostByMac.has(mac)) lokasi = hostByMac.get(mac);
+    else if (curIp && hostByIp.has(curIp)) lokasi = hostByIp.get(curIp);
+    else if (firstIp && hostByIp.has(firstIp)) lokasi = hostByIp.get(firstIp);
+    else if (act && String(act.server || '').trim()) lokasi = String(act.server).trim();
+
+    const sortKey = sellerNormalizeSortDate(firstLogin || cGenDate);
+
+    // Jika kode sama muncul lebih dari sekali di script, simpan yang paling baru
+    const prev = itemsByCode.get(code);
+    if (prev && prev.sort_key >= sortKey) continue;
+
+    itemsByCode.set(code, {
+      voucher_code: code,
+      profile_code: profUse,
+      profile_name: String(pkg?.name || profUse),
+      seller_name: cSeller,
+      status,
+      status_group: statusGroup,
+      status_label: statusLabel,
+      sell_price: sellPrice,
+      cost_price: costUse,
+      profit,
+      limit_bytes: Number(pkg?.limit_bytes || 0),
+      validity: validity || String(pkg?.validity || ''),
+      uptime,
+      generate_date: cGenDate || '-',
+      exp_date: expDate,
+      first_login: login1Text,
+      first_login_at: firstLogin || '-',
+      first_ip: firstIp || '-',
+      ip_address: curIp || '-',
+      mac_address: mac,
+      device,
+      quota: calcQuota(u, act, pkg),
+      location: lokasi,
+      created_at: firstLogin || cGenDate || '-',
+      source: u ? 'script+user' : 'script',
+      sort_key: sortKey,
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // SUMBER 1: /ip/hotspot/user dengan comment vc-...|seller|harga|tgl (Belum Terpakai)
+  // -------------------------------------------------------------------------
+  for (const [code, u] of usersByCode.entries()) {
+    if (code === 'default-trial') continue;
+    const prev = itemsByCode.get(code);
+    if (prev && prev.source !== 'script') continue;
+
+    const cmt = String(u.comment || '').trim();
+    const meta = parseSellerCommentMeta(cmt);
+    const localLog = localByCode.get(code) || null;
+    let cSeller = meta ? meta.seller : '';
+    let cSellPrice = meta ? meta.sellPrice : 0;
+    let cGenDate = meta ? meta.genDate : '';
+
+    if (cSeller) {
+      if (cSeller.toLowerCase() !== sellerTarget) continue;
+    } else if (localLog) {
+      cSeller = String(user.username || '');
+      cSellPrice = Number(localLog.sell_price || 0);
+      cGenDate = String(localLog.created_at || '');
+    } else {
+      continue;
+    }
+
+    const profUse = String(u.profile || 'default').trim() || 'default';
+    const pkg = profileDb.get(profUse.toLowerCase()) || null;
+    const act = activeByUser.get(code) || null;
+
+    const sellPrice = cSellPrice > 0 ? cSellPrice : Number(pkg?.amount || 0);
+    const costUse = Number(pkg?.cost ?? sellPrice);
+    const profit = Math.max(0, sellPrice - costUse);
+
+    const isDis = String(u.disabled || 'false') === 'true';
+    const uUptime = String(u.uptime || '0s').trim();
+    let status, statusGroup, statusLabel;
+    if (act) {
+      status = 'online';
+      statusGroup = 'aktif';
+      statusLabel = 'Online';
+    } else if (isDis) {
+      status = 'tidak_aktif';
+      statusGroup = 'tidak_aktif';
+      statusLabel = 'Nonaktif';
+    } else if (!meta && uUptime && uUptime !== '0s') {
+      // Sudah dipakai (comment sudah diubah oleh Mikhmon jadi tanggal exp, tanpa entri script yg cocok)
+      status = 'aktif';
+      statusGroup = 'aktif';
+      statusLabel = 'Aktif';
+    } else {
+      status = 'belum_terpakai';
+      statusGroup = 'belum_terpakai';
+      statusLabel = 'Belum Terpakai';
+    }
+
+    const curIp = String(act?.address || '').trim();
+    const userMac = String(u['mac-address'] || '').trim().toUpperCase();
+    const actMac = String(act?.['mac-address'] || '').trim().toUpperCase();
+    const ipFallbackMac = (curIp && macByIp.get(curIp)) || '';
+    const mac = isValidMac(userMac)
+      ? userMac
+      : isValidMac(actMac)
+        ? actMac
+        : isValidMac(ipFallbackMac)
+          ? ipFallbackMac
+          : '-';
+
+    let device = '-';
+    if (mac !== '-' && deviceByMac.has(mac)) device = deviceByMac.get(mac);
+    else if (curIp && deviceByIp.has(curIp)) device = deviceByIp.get(curIp);
+
+    let lokasi = '-';
+    if (mac !== '-' && hostByMac.has(mac)) lokasi = hostByMac.get(mac);
+    else if (curIp && hostByIp.has(curIp)) lokasi = hostByIp.get(curIp);
+    else if (act && String(act.server || '').trim()) lokasi = String(act.server).trim();
+
+    itemsByCode.set(code, {
+      voucher_code: code,
+      profile_code: profUse,
+      profile_name: String(pkg?.name || profUse),
+      seller_name: cSeller,
+      status,
+      status_group: statusGroup,
+      status_label: statusLabel,
+      sell_price: sellPrice,
+      cost_price: costUse,
+      profit,
+      limit_bytes: Number(pkg?.limit_bytes || 0),
+      validity: String(pkg?.validity || ''),
+      uptime: String(act?.uptime || u.uptime || '0s').trim() || '0s',
+      generate_date: cGenDate || '-',
+      exp_date: !meta && cmt ? cmt : 'Belum Aktif',
+      first_login: '-',
+      first_login_at: '-',
+      first_ip: '-',
+      ip_address: curIp || '-',
+      mac_address: mac,
+      device,
+      quota: calcQuota(u, act, pkg),
+      location: lokasi,
+      created_at: cGenDate || '-',
+      source: 'user',
+      sort_key: sellerNormalizeSortDate(cGenDate),
+    });
+  }
+
+  const list = Array.from(itemsByCode.values());
+  list.sort((a, b) => (b.sort_key > a.sort_key ? 1 : b.sort_key < a.sort_key ? -1 : 0));
+
+  const counts = {
+    all: list.length,
+    belum_terpakai: 0,
+    aktif: 0,
+    tidak_aktif: 0,
+  };
+  for (const row of list) {
+    if (Object.prototype.hasOwnProperty.call(counts, row.status_group)) {
+      counts[row.status_group]++;
+    }
+    delete row.sort_key;
+  }
+
+  return {
+    ok: true,
+    source: 'mikrotik',
+    error: null,
+    counts,
+    vouchers: list,
+  };
 }
 
 // ==================== PRO SELLER DASHBOARD PAGE ====================
@@ -954,11 +1461,20 @@ async function handleSellerApi(req, res) {
     }
 
     try {
-      const hv = await createHotspotVoucherInRouter(pkg, {
-        router,
-        qty,
-        comment: buildHotspotComment(pkg.comment_prefix || `slr-${user.username}`, pkg.amount),
-      });
+      const limitBytesTotal =
+        pkg.limit_bytes > 0 && pkg.limit_bytes < 1048576
+          ? String(Math.round(pkg.limit_bytes * 1073741824))
+          : pkg.limit_bytes > 0
+            ? String(pkg.limit_bytes)
+            : '';
+      const hv = await createHotspotVoucherInRouter(
+        { ...pkg, limit_bytes: limitBytesTotal },
+        {
+          router,
+          qty,
+          comment: `vc-sel|${user.username}|${pkg.amount}|${nowDateTime().slice(0, 16)}`,
+        }
+      );
       let curBal = balBefore;
       const nowStr = nowDateTime();
       const ins = db.prepare(
