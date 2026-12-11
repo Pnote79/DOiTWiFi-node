@@ -24,7 +24,7 @@ const { registerAdminPhase2Routes } = require('./modules/adminPhase2');
 const { registerAdminUpdateRoutes } = require('./modules/adminUpdate');
 const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector');
 const { registerSellerRoutes } = require('./modules/seller');
-const { registerBotRoutes, startBotPolling, stopBotPolling } = require('./modules/bot');
+const { registerBotRoutes, startBotPolling, stopBotPolling, getBotRuntimeStatus } = require('./modules/bot');
 
 const PORT = Number(process.env.PORT || 8000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -44,6 +44,7 @@ router.all('/health', (req, res) => {
     node: process.version,
     uptime_s: Math.floor(process.uptime()),
     rss_mb: Number((mem.rss / 1048576).toFixed(1)),
+    bot: getBotRuntimeStatus(),
     time: nowIsoWib(),
   });
 });

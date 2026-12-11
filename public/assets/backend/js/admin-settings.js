@@ -157,9 +157,21 @@ function testTelegram() {
         .fail((xhr, s) => failAlert('test_telegram', xhr, s));
 }
 
+function sendBotMenu() {
+    const teletoken = ($('#teletoken').val() || '').trim();
+    const chat_id   = ($('#telechatid').val() || '').trim();
+    Swal.fire({ title: 'Mengirim Menu Bot...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    mtAjax('bot_send_menu', { teletoken, chat_id })
+        .done(res => Swal.fire({ icon: res.ok ? 'success' : 'error', title: res.ok ? 'Menu Terkirim!' : 'Gagal', text: res.msg }))
+        .fail((xhr, s) => failAlert('bot_send_menu', xhr, s));
+}
+
 function updateBotModeBadge(mode) {
     const el = document.getElementById('botModeBadge');
-    if (el) el.textContent = mode === 'polling' ? 'Long-Polling' : 'Webhook';
+    if (el) {
+        el.textContent = mode === 'polling' ? '🟢 Long-Polling' : '🌐 Webhook';
+        el.className = 'badge ' + (mode === 'polling' ? 'badge-success' : 'badge-primary');
+    }
 }
 
 function setBotWebhook() {
@@ -195,10 +207,12 @@ function checkBotStatus() {
         .done(res => {
             if (res.ok && res.mode) updateBotModeBadge(res.mode);
             if (res.ok) {
+                const rt = res.runtime || {};
                 const html = `<div style="text-align:left;font-size:.86rem;line-height:1.7;">
                     <b>Bot:</b> ${res.bot || '-'}<br>
                     <b>Mode:</b> ${res.mode_label || '-'}<br>
-                    <b>Webhook:</b> <code>${res.url || '(kosong)'}</code><br>
+                    <b>Polling Loop:</b> ${rt.polling_active ? '🟢 Aktif' : '⚪ Standby'} ${rt.last_poll_at ? `(${rt.last_poll_at})` : ''}<br>
+                    <b>Webhook:</b> <code>${res.url || '(kosong / polling)'}</code><br>
                     <b>Pending:</b> ${res.pending ?? 0}<br>
                     ${res.last_error ? `<b>Error:</b> <span style="color:#ef4444;">${res.last_error}</span>` : '<b>Error:</b> Tidak ada ✅'}
                 </div>`;

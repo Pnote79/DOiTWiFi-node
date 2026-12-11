@@ -308,18 +308,20 @@ async function handleMikrotikRpc(req, res) {
     const apiUrl = String(req.body.telegram_api_url || 'https://api.telegram.org').trim();
     const extra = String(req.body.telegram_extra_chat_ids || '').trim();
     const enabled = String(req.body.telegram_enabled || '1').trim();
-    const mode = String(req.body.telegram_bot_mode || 'webhook').trim();
 
     store.setSetting('telegram_token', token);
     store.setSetting('telegram_chat_id', chatId);
     store.setSetting('telegram_api_url', apiUrl);
     store.setSetting('telegram_extra_chat_ids', extra);
     store.setSetting('telegram_enabled', enabled);
-    store.setSetting('telegram_bot_mode', mode);
+    if (req.body.telegram_bot_mode) {
+      store.setSetting('telegram_bot_mode', String(req.body.telegram_bot_mode).trim());
+    }
 
     if (router && router.id) {
       store.app().prepare('UPDATE mikrotik_devices SET tg_bot_token=?, tg_chat_id=? WHERE id=?').run(token, chatId, router.id);
     }
+    try { require('./bot').kickBotPolling(); } catch {}
     return res.json({ ok: true, status: 'ok', msg: 'Konfigurasi Telegram berhasil disimpan.', message: 'Konfigurasi Telegram berhasil disimpan.' });
   }
 
@@ -373,9 +375,22 @@ async function handleMikrotikRpc(req, res) {
     const cfg = loadTelegramConfig(router);
     if (req.body.teletoken) cfg.token = String(req.body.teletoken).trim();
     const r = await tgRequest('deleteWebhook', { drop_pending_updates: true }, cfg);
-    if (r.ok) store.setSetting('telegram_bot_mode', 'polling');
-    const msg = r.ok ? 'Webhook dihapus.' : r.description || 'Gagal deleteWebhook';
+    if (r.ok) {
+      store.setSetting('telegram_bot_mode', 'polling');
+      try { require('./bot').kickBotPolling(); } catch {}
+    }
+    const msg = r.ok ? 'Webhook dihapus & Mode Long-Polling langsung aktif!' : r.description || 'Gagal deleteWebhook';
     return res.json({ ok: Boolean(r.ok), status: r.ok ? 'ok' : 'error', msg, message: msg });
+  }
+
+  if (action === 'bot_send_menu') {
+    const tmpRouter = {
+      ...router,
+      tg_bot_token: String(req.body.teletoken || '').trim() || router.tg_bot_token,
+      tg_chat_id: String(req.body.chat_id || '').trim() || router.tg_chat_id,
+    };
+    const r = await require('./bot').sendMenuToAdmin(tmpRouter, req.body.chat_id || null);
+    return res.json({ ok: r.ok, status: r.ok ? 'ok' : 'error', msg: r.msg, message: r.msg });
   }
 
   if (action === 'bot_webhook_info') {
@@ -383,15 +398,17 @@ async function handleMikrotikRpc(req, res) {
     if (req.body.teletoken) cfg.token = String(req.body.teletoken).trim();
     const [me, wh] = await Promise.all([tgRequest('getMe', {}, cfg), tgRequest('getWebhookInfo', {}, cfg)]);
     const whUrl = wh?.result?.url || '';
+    const rt = require('./bot').getBotRuntimeStatus();
     const mode = whUrl ? 'webhook' : 'polling';
     return res.json({
       ok: Boolean(wh.ok),
       mode,
-      mode_label: whUrl ? 'Webhook (Aktif)' : 'Long-Polling',
+      mode_label: whUrl ? 'Webhook (Aktif)' : (rt.polling_active ? 'Long-Polling (Aktif ✅)' : 'Long-Polling (Nonaktif — klik Polling)'),
       bot: me?.result?.username ? `@${me.result.username}` : '-',
       url: whUrl,
       pending: wh?.result?.pending_update_count || 0,
-      last_error: wh?.result?.last_error_message || '',
+      last_error: wh?.result?.last_error_message || rt.last_error || '',
+      runtime: rt,
       info: wh.result || null,
       msg: wh.description || '',
     });

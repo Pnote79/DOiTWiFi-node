@@ -1,6 +1,6 @@
 {
-  "version": "2.4.3",
+  "version": "2.4.4",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-11",
-  "changelog": "Switch default HTTP server & MikroTik container/NAT/connector port from 3000 to 8000"
+  "changelog": "Full interactive Telegram Bot (Seller: Buy Voucher, Request Balance, Pay Customer Bill w/ balance deduction, History; Admin: ACC/Reject Deposit, PPPoE/Static/Isolir/Hotspot/Resource/ACS/Starlink/Member Voucher), instant Polling activation & upgraded Settings Telegram tab"
 }

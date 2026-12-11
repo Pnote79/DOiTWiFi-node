@@ -474,37 +474,44 @@ function renderAdminSettings(req, res) {
     <div class="col-lg-6 mb-3">
       <div class="card shadow-sm mb-3">
         <div class="card-header d-flex justify-content-between align-items-center">
-          <strong>🤖 Telegram Bot &amp; Notifikasi</strong>
-          <span id="botModeBadge" class="badge badge-primary">${e(s.telegram_bot_mode === 'polling' ? 'Long-Polling' : 'Webhook')}</span>
+          <strong>✈️ Notifikasi &amp; Bot Telegram Pro</strong>
+          <span id="botModeBadge" class="badge ${s.telegram_bot_mode === 'polling' ? 'badge-success' : 'badge-primary'}">${e(s.telegram_bot_mode === 'polling' ? '🟢 Long-Polling' : '🌐 Webhook')}</span>
         </div>
         <div class="card-body">
           <form id="formTelegram">
-            <div class="form-group">
-              <label class="small">Bot Token (@BotFather)</label>
-              <input type="text" class="form-control form-control-sm" id="teletoken" name="teletoken" value="${e(tg.token)}">
+            <div class="form-group mb-2">
+              <label class="small font-weight-bold">Bot Token (@BotFather)</label>
+              <input type="text" class="form-control form-control-sm" id="teletoken" name="teletoken" placeholder="123456:ABC-DEF..." value="${e(tg.token)}">
             </div>
             <div class="form-row">
-              <div class="form-group col-md-6">
-                <label class="small">Admin Chat ID</label>
-                <input type="text" class="form-control form-control-sm" id="telechatid" name="chat_id" value="${e(tg.chatId)}">
+              <div class="form-group col-md-6 mb-2">
+                <label class="small font-weight-bold">Admin Chat ID</label>
+                <input type="text" class="form-control form-control-sm" id="telechatid" name="chat_id" placeholder="123456789 / -100..." value="${e(tg.chatId)}">
               </div>
-              <div class="form-group col-md-6">
-                <label class="small">Telegram API URL</label>
+              <div class="form-group col-md-6 mb-2">
+                <label class="small font-weight-bold">API Base URL</label>
                 <input type="text" class="form-control form-control-sm" id="teleapiurl" name="telegram_api_url" value="${e(tg.apiUrl)}">
               </div>
             </div>
-            <div class="form-group">
-              <label class="small">Webhook URL (HTTPS untuk mode Webhook)</label>
+            <div class="form-group mb-2">
+              <label class="small font-weight-bold">Webhook HTTPS URL <span class="text-muted font-weight-normal">(khusus domain HTTPS publik)</span></label>
               <input type="text" class="form-control form-control-sm" id="botWebhookUrl" name="webhook_url" value="${e(webhookUrl)}">
             </div>
-            <div class="d-flex flex-wrap" style="gap:6px;">
-              <button type="submit" class="btn btn-primary btn-sm">💾 Simpan</button>
+            <div class="d-flex flex-wrap mb-2" style="gap:6px;">
+              <button type="submit" class="btn btn-success btn-sm">💾 Simpan</button>
               <button type="button" class="btn btn-outline-success btn-sm" onclick="testTelegram()">📨 Test</button>
-              <button type="button" class="btn btn-outline-info btn-sm" onclick="setBotWebhook()">🔗 Set Webhook</button>
-              <button type="button" class="btn btn-outline-warning btn-sm" onclick="disableBotWebhook()">🔄 Mode Polling</button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" onclick="checkBotStatus()">ℹ️ Status</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="sendBotMenu()">🚀 Kirim Menu Bot</button>
+              <button type="button" class="btn btn-outline-info btn-sm" onclick="setBotWebhook()">🌐 Webhook</button>
+              <button type="button" class="btn btn-warning btn-sm font-weight-bold" onclick="disableBotWebhook()">🔄 Aktifkan Polling</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" onclick="checkBotStatus()">📡 Status</button>
             </div>
           </form>
+          <div class="p-2 mt-2 rounded small" style="background:var(--th-card2);border:1px solid var(--th-border);line-height:1.55;">
+            <div class="font-weight-bold mb-1">🤖 Menu Interaktif Bot Telegram Aktif (<code>/start</code> atau <code>/menu</code>):</div>
+            <div>• <b>Seller:</b> 🎟 Beli Voucher (potong saldo) · 💰 Request Saldo · 🧾 Bayar Tagihan (potong saldo) · 📊 Riwayat</div>
+            <div>• <b>Admin:</b> ✅ ACC / ❌ Tolak Deposit (2 arah dgn Dashboard) · 🌐 PPPoE/Static/Isolir · 🔥 Hotspot · 📊 Resource · 📡 ACS · 🛰 Starlink · 🏠 Voucher Member</div>
+            <div class="text-muted mt-1">💡 <i>Akses lewat IP lokal (<code>192.168.x.x:8000</code>)? Klik <b>🔄 Aktifkan Polling</b> agar tombol ACC &amp; menu bot langsung merespons tanpa domain HTTPS.</i></div>
+          </div>
         </div>
       </div>
 
