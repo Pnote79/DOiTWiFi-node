@@ -359,7 +359,11 @@ async function handleMikrotikRpc(req, res) {
     const customUrl = String(req.body.webhook_url || '').trim();
     const url = customUrl || `${req.origin}/simple/bot/webhook`;
     const secret = ensureWebhookSecret();
-    const r = await tgRequest('setWebhook', { url, secret_token: secret, drop_pending_updates: true }, cfg);
+    const r = await tgRequest(
+      'setWebhook',
+      { url, secret_token: secret, drop_pending_updates: true, allowed_updates: ['message', 'callback_query'] },
+      cfg
+    );
     if (r.ok) store.setSetting('telegram_bot_mode', 'webhook');
     const msg = r.ok ? `Webhook diset ke ${url}` : r.description || 'Gagal setWebhook';
     return res.json({ ok: Boolean(r.ok), status: r.ok ? 'ok' : 'error', url, msg, message: msg });

@@ -116,22 +116,28 @@ class Store {
       );
       CREATE TABLE IF NOT EXISTS agenda_tickets (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        router_id      INTEGER NOT NULL DEFAULT 0,
         ticket_no      TEXT NOT NULL UNIQUE,
         type           TEXT NOT NULL DEFAULT 'psb',
-        status         TEXT NOT NULL DEFAULT 'baru',
         customer_name  TEXT NOT NULL DEFAULT '',
         phone          TEXT NOT NULL DEFAULT '',
         address        TEXT NOT NULL DEFAULT '',
         package_name   TEXT NOT NULL DEFAULT '',
         package_amount INTEGER NOT NULL DEFAULT 0,
         description    TEXT NOT NULL DEFAULT '',
-        technician     TEXT NOT NULL DEFAULT '',
+        status         TEXT NOT NULL DEFAULT 'baru',
         schedule_date  TEXT NOT NULL DEFAULT '',
+        technician     TEXT NOT NULL DEFAULT '',
         source         TEXT NOT NULL DEFAULT 'web',
-        router_id      INTEGER NOT NULL DEFAULT 0,
-        notes          TEXT NOT NULL DEFAULT '',
         created_at     DATETIME NOT NULL,
         updated_at     DATETIME NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS agenda_tg_messages (
+        ticket_id  INTEGER NOT NULL,
+        chat_id    TEXT NOT NULL,
+        message_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (ticket_id, chat_id)
       );
       CREATE TABLE IF NOT EXISTS seller_voucher_logs (
         id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -184,6 +190,45 @@ class Store {
       "ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE agenda_tickets ADD COLUMN router_id INTEGER NOT NULL DEFAULT 0",
     ]) safeAlter(col);
+
+    // Upgrade legacy agenda_tickets CHECK constraint if 'deposit' is not yet allowed
+    try {
+      const ddl = String(
+        (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='agenda_tickets'").get() || {}).sql || ''
+      );
+      if (ddl && /CHECK/i.test(ddl) && !/deposit/i.test(ddl)) {
+        db.exec('BEGIN IMMEDIATE');
+        db.exec(`
+          CREATE TABLE agenda_tickets_new (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            router_id      INTEGER NOT NULL DEFAULT 0,
+            ticket_no      TEXT NOT NULL UNIQUE,
+            type           TEXT NOT NULL DEFAULT 'psb',
+            customer_name  TEXT NOT NULL DEFAULT '',
+            phone          TEXT NOT NULL DEFAULT '',
+            address        TEXT NOT NULL DEFAULT '',
+            package_name   TEXT NOT NULL DEFAULT '',
+            package_amount INTEGER NOT NULL DEFAULT 0,
+            description    TEXT NOT NULL DEFAULT '',
+            status         TEXT NOT NULL DEFAULT 'baru',
+            schedule_date  TEXT NOT NULL DEFAULT '',
+            technician     TEXT NOT NULL DEFAULT '',
+            source         TEXT NOT NULL DEFAULT 'web',
+            created_at     DATETIME NOT NULL,
+            updated_at     DATETIME NOT NULL
+          );
+          INSERT INTO agenda_tickets_new
+            (id, router_id, ticket_no, type, customer_name, phone, address, package_name, package_amount, description, status, schedule_date, technician, source, created_at, updated_at)
+          SELECT id, COALESCE(router_id, 0), ticket_no, type, customer_name, phone, address, package_name, package_amount, description, status, schedule_date, technician, source, created_at, updated_at
+          FROM agenda_tickets;
+          DROP TABLE agenda_tickets;
+          ALTER TABLE agenda_tickets_new RENAME TO agenda_tickets;
+        `);
+        db.exec('COMMIT');
+      }
+    } catch {
+      try { db.exec('ROLLBACK'); } catch {}
+    }
 
     // Ensure at least 1 admin exists if completely empty
     const uCnt = Number(db.prepare('SELECT COUNT(*) AS c FROM users').get().c);
@@ -526,10 +571,11 @@ class Store {
     const info = this.app()
       .prepare(
         `INSERT INTO agenda_tickets
-         (ticket_no, type, status, customer_name, phone, address, package_name, package_amount, description, technician, schedule_date, source, router_id, notes, created_at, updated_at)
-         VALUES (?, ?, 'baru', ?, ?, ?, ?, ?, ?, '', ?, ?, ?, '', ?, ?)`
+         (router_id, ticket_no, type, customer_name, phone, address, package_name, package_amount, description, status, schedule_date, technician, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baru', ?, '', ?, ?, ?)`
       )
       .run(
+        Number(data.router_id) || 0,
         ticketNo,
         data.type || 'psb',
         data.customer_name || '',
@@ -540,11 +586,164 @@ class Store {
         data.description || '',
         data.schedule_date || '',
         data.source || 'web',
-        Number(data.router_id) || 0,
         now,
         now
       );
     return this.app().prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(info.lastInsertRowid));
+  }
+
+  agendaGetTicketById(id) {
+    return this.app().prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(id)) || null;
+  }
+
+  agendaFindOpenDeposit(username, amount = 0) {
+    const db = this.app();
+    if (Number(amount) > 0) {
+      const exact = db
+        .prepare(
+          "SELECT * FROM agenda_tickets WHERE type = 'deposit' AND status IN ('baru','proses') AND LOWER(customer_name) = LOWER(?) AND package_amount = ? ORDER BY id DESC LIMIT 1"
+        )
+        .get(String(username || '').trim(), Number(amount));
+      if (exact) return exact;
+    }
+    return (
+      db
+        .prepare(
+          "SELECT * FROM agenda_tickets WHERE type = 'deposit' AND status IN ('baru','proses') AND LOWER(customer_name) = LOWER(?) ORDER BY id DESC LIMIT 1"
+        )
+        .get(String(username || '').trim()) || null
+    );
+  }
+
+  agendaSaveTgMessage(ticketId, chatId, messageId) {
+    if (!ticketId || !chatId || !messageId) return;
+    try {
+      this.app()
+        .prepare(
+          'INSERT OR REPLACE INTO agenda_tg_messages (ticket_id, chat_id, message_id, created_at) VALUES (?, ?, ?, ?)'
+        )
+        .run(Number(ticketId), String(chatId), Number(messageId), nowDateTime());
+    } catch {}
+  }
+
+  agendaGetTgMessages(ticketId) {
+    try {
+      return this.app().prepare('SELECT chat_id, message_id FROM agenda_tg_messages WHERE ticket_id = ?').all(Number(ticketId));
+    } catch {
+      return [];
+    }
+  }
+
+  agendaClearTgMessages(ticketId) {
+    try {
+      this.app().prepare('DELETE FROM agenda_tg_messages WHERE ticket_id = ?').run(Number(ticketId));
+    } catch {}
+  }
+
+  agendaApproveDepositAtomic(ticketId, actor = 'Admin Dashboard') {
+    const db = this.app();
+    const now = nowDateTime();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const t = db.prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(ticketId));
+      if (!t || t.type !== 'deposit') {
+        db.exec('ROLLBACK');
+        return { ok: false, error: 'Tiket deposit tidak ditemukan.' };
+      }
+      if (t.status === 'selesai') {
+        db.exec('ROLLBACK');
+        return { ok: false, already: true, status: 'selesai', ticket: t, error: `Deposit ${t.ticket_no} sudah di-ACC sebelumnya.` };
+      }
+      if (t.status === 'batal') {
+        db.exec('ROLLBACK');
+        return { ok: false, already: true, status: 'batal', ticket: t, error: `Deposit ${t.ticket_no} sudah ditolak sebelumnya.` };
+      }
+
+      const seller = db
+        .prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1')
+        .get(String(t.customer_name || '').trim());
+      if (!seller) {
+        db.exec('ROLLBACK');
+        return { ok: false, ticket: t, error: `Akun seller "${t.customer_name}" tidak ditemukan.` };
+      }
+
+      const amt = Number(t.package_amount || 0);
+      if (amt <= 0) {
+        db.exec('ROLLBACK');
+        return { ok: false, ticket: t, error: 'Nominal deposit tidak valid.' };
+      }
+
+      const upd = db
+        .prepare("UPDATE agenda_tickets SET status = 'selesai', technician = ?, updated_at = ? WHERE id = ? AND status IN ('baru','proses')")
+        .run(String(actor || 'Admin').slice(0, 80), now, Number(t.id));
+      if (!upd || Number(upd.changes) < 1) {
+        db.exec('ROLLBACK');
+        return { ok: false, already: true, ticket: t, error: 'Tiket deposit sudah diproses sebelumnya.' };
+      }
+
+      const balBefore = Number(seller.balance || 0);
+      const balAfter = balBefore + amt;
+      db.prepare('UPDATE users SET balance = ? WHERE id = ?').run(balAfter, seller.id);
+      db.prepare(
+        'INSERT INTO topup_logs (user_id, seller_name, amount, balance_after, message, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
+      ).run(seller.id, seller.username, amt, balAfter, `Deposit ACC via ${actor} (${t.ticket_no})`, now);
+
+      db.exec('COMMIT');
+      const updatedTicket = db.prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(t.id));
+      return {
+        ok: true,
+        ticket: updatedTicket || t,
+        seller: { ...seller, balance: balAfter },
+        amount: amt,
+        balance_before: balBefore,
+        balance_after: balAfter,
+      };
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch {}
+      return { ok: false, error: err.message };
+    }
+  }
+
+  agendaRejectDepositAtomic(ticketId, actor = 'Admin Dashboard') {
+    const db = this.app();
+    const now = nowDateTime();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const t = db.prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(ticketId));
+      if (!t || t.type !== 'deposit') {
+        db.exec('ROLLBACK');
+        return { ok: false, error: 'Tiket deposit tidak ditemukan.' };
+      }
+      if (t.status === 'selesai') {
+        db.exec('ROLLBACK');
+        return { ok: false, already: true, status: 'selesai', ticket: t, error: `Deposit ${t.ticket_no} sudah di-ACC sebelumnya.` };
+      }
+      if (t.status === 'batal') {
+        db.exec('ROLLBACK');
+        return { ok: false, already: true, status: 'batal', ticket: t, error: `Deposit ${t.ticket_no} sudah ditolak sebelumnya.` };
+      }
+      const upd = db
+        .prepare("UPDATE agenda_tickets SET status = 'batal', technician = ?, updated_at = ? WHERE id = ? AND status IN ('baru','proses')")
+        .run(String(actor || 'Admin').slice(0, 80), now, Number(t.id));
+      if (!upd || Number(upd.changes) < 1) {
+        db.exec('ROLLBACK');
+        return { ok: false, already: true, ticket: t, error: 'Tiket deposit sudah diproses sebelumnya.' };
+      }
+      const seller = db
+        .prepare('SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1')
+        .get(String(t.customer_name || '').trim()) || null;
+      db.exec('COMMIT');
+      const updatedTicket = db.prepare('SELECT * FROM agenda_tickets WHERE id = ?').get(Number(t.id));
+      return {
+        ok: true,
+        ticket: updatedTicket || t,
+        seller,
+        amount: Number(t.package_amount || 0),
+      };
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch {}
+      return { ok: false, error: err.message };
+    }
   }
 
   close() {

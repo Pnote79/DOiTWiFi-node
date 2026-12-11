@@ -37,21 +37,42 @@ async function fetchJson(url, timeoutMs = 12000) {
 }
 
 async function createCoffeeOrder(req, draft) {
+  const host = req.headers.host || 'localhost';
+  const reqUrl = `${req.origin}/simple/register`;
+  const clientIp =
+    String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '')
+      .split(',')[0]
+      .trim();
+  const brandLabel = `Daftar DOiTWiFi: ${draft.brand || 'WiFi'} (@${draft.username || '-'})`;
+  const osLabel = `${os.platform()} / Node ${process.version}`;
+  const hostName = os.hostname() || 'doitwifi-node';
+
   const params = new URLSearchParams({
     action: 'create',
-    domain: req.headers.host || 'localhost',
-    url: `${req.origin}/simple/register`,
-    srv_type: `Daftar DOiTWiFi: ${draft.brand || 'WiFi'} (@${draft.username || '-'})`,
-    os: `${os.platform()} / Node ${process.version}`,
+    // Standard coffee_check.php metadata keys (info.kwhotspot.online)
+    inst_host: host,
+    inst_url: reqUrl,
+    inst_type: brandLabel,
+    inst_sw: `WA ${draft.wa || '-'}`,
+    inst_os: osLabel,
+    inst_hostname: hostName,
+    inst_client_ip: clientIp,
+    inst_php: `Node ${process.version}`,
+    inst_app_ver: 'Daftar Layanan (Node.js)',
+    // Legacy compatibility keys
+    domain: host,
+    url: reqUrl,
+    srv_type: brandLabel,
+    os: osLabel,
     php: `Node ${process.version}`,
     server: `WA ${draft.wa || '-'}`,
-    hostname: os.hostname() || 'doitwifi-node',
+    hostname: hostName,
     app_ver: 'Daftar Layanan',
   });
   const sep = COFFEE_VERIFY_URL.includes('?') ? '&' : '?';
   const res = await fetchJson(`${COFFEE_VERIFY_URL}${sep}${params.toString()}`, 12000);
   if (!res.ok || !res.json || !res.json.ok) {
-    throw new Error(res.json?.message || res.error || 'Gagal membuat QRIS aktivasi dari server pusat.');
+    throw new Error(res.json?.message || res.error || 'Gagal membuat QRIS Traktir Coffee dari info.kwhotspot.online.');
   }
   const j = res.json;
   const token = String(j.token || '').trim();
@@ -62,14 +83,15 @@ async function createCoffeeOrder(req, draft) {
     (qrString ? `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=10&data=${encodeURIComponent(qrString)}` : '');
 
   if (!token || amount <= 0 || (!qrString && !qrImage)) {
-    throw new Error('Data QRIS dari server aktivasi tidak lengkap.');
+    throw new Error('Data QRIS dari server info.kwhotspot.online tidak lengkap.');
   }
   return {
     token,
     amount,
     qr_string: qrString,
     qr_image: qrImage,
-    merchant: String(j.merchant || COFFEE_MERCHANT),
+    merchant: String(j.merchant_name || j.merchant || COFFEE_MERCHANT),
+    provider: String(j.provider || 'QRIS'),
     expires_at: Number(j.expires_at || Math.floor(Date.now() / 1000) + 1800),
     paid: false,
   };
@@ -211,13 +233,30 @@ async function handleRegister(req, res) {
         const coffee = req.session.reg_coffee;
         if (!draft || !coffee || !coffee.token) return res.json({ ok: false, paid: false, message: 'Sesi pembayaran belum dibuat.' }, 400);
         const sep = COFFEE_VERIFY_URL.includes('?') ? '&' : '?';
-        const r = await fetchJson(`${COFFEE_VERIFY_URL}${sep}action=status&token=${encodeURIComponent(coffee.token)}`, 10000);
-        if (!r.ok || !r.json) return res.json({ ok: false, paid: false, message: r.error || 'Menunggu server pusat...' });
-        if (r.json.paid === true || String(r.json.status || '').toLowerCase() === 'paid') {
+        const q = new URLSearchParams({
+          action: 'check',
+          token: coffee.token,
+          amount: String(coffee.amount || 0),
+        });
+        const r = await fetchJson(`${COFFEE_VERIFY_URL}${sep}${q.toString()}`, 10000);
+        if (!r.ok || !r.json) return res.json({ ok: false, paid: false, message: r.error || 'Menunggu server info.kwhotspot.online...' });
+        const j = r.json;
+        const paid = j.paid === true || String(j.status || '').toLowerCase() === 'paid';
+        const expired =
+          String(j.status || '').toLowerCase() === 'expired' ||
+          (typeof j.remaining === 'number' && j.remaining <= 0 && !paid);
+        if (paid) {
           const out = finalizeRegistration(req, draft, coffee);
           return res.json({ ok: true, paid: true, ...out });
         }
-        return res.json({ ok: true, paid: false, status: r.json.status || 'pending' });
+        return res.json({
+          ok: true,
+          paid: false,
+          expired,
+          remaining: typeof j.remaining === 'number' ? j.remaining : Math.max(0, Number(coffee.expires_at || 0) - Math.floor(Date.now() / 1000)),
+          status: expired ? 'expired' : (j.status || 'pending'),
+          message: expired ? 'QRIS kedaluwarsa. Klik Nominal Baru.' : 'Menunggu pembayaran QRIS...',
+        });
       }
 
       return res.json({ ok: false, message: 'Aksi tidak dikenal.' }, 400);
@@ -313,13 +352,15 @@ async function handleRegister(req, res) {
     </form>
 
     <div id="qrStage" class="qr-stage" style="display:none;">
-      <div style="font-size:13px;font-weight:800;margin-bottom:8px;">☕ Scan QRIS Aktivasi Layanan</div>
+      <div style="font-size:13px;font-weight:800;margin-bottom:4px;">☕ Traktir Coffee — Scan QRIS Aktivasi</div>
+      <div style="font-size:11.5px;color:var(--th-muted);margin-bottom:8px;">Diproses otomatis melalui <b>info.kwhotspot.online</b> · <span id="qrMerchant">${e(COFFEE_MERCHANT)}</span></div>
       <img id="qrImg" src="" alt="QRIS Aktivasi">
       <div class="qr-amt" id="qrAmt">Rp 0</div>
       <div style="font-size:12px;color:var(--th-muted);margin-bottom:10px;">Bayar tepat sesuai nominal unik di atas · Status dicek otomatis</div>
       <div id="qrStatus" style="font-size:12.5px;font-weight:700;color:var(--th-accent);margin-bottom:12px;">🔄 Menunggu pembayaran...</div>
-      <div style="display:flex;gap:8px;justify-content:center;">
+      <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
         <button type="button" class="btn-login" style="width:auto;padding:8px 14px;font-size:12.5px;" onclick="checkNow()">🔄 Cek Status</button>
+        <button type="button" class="login-reset-link" onclick="refreshCoffee()">♻️ Nominal Baru</button>
         <button type="button" class="login-reset-link" onclick="location.reload()">Ulangi Form</button>
       </div>
     </div>
@@ -346,10 +387,25 @@ async function handleRegister(req, res) {
           document.getElementById('qrStage').style.display = 'block';
           document.getElementById('qrImg').src = d.qr_image;
           document.getElementById('qrAmt').textContent = 'Rp ' + Number(d.amount || 0).toLocaleString('id-ID');
+          if (d.merchant) document.getElementById('qrMerchant').textContent = d.merchant;
           clearInterval(pollTmr);
           pollTmr = setInterval(checkNow, 4000);
-        }).catch(() => { btn.disabled = false; btn.textContent = '☕ Lanjut Aktivasi QRIS'; showErr('Koneksi bermasalah.'); });
+        }).catch(() => { btn.disabled = false; btn.textContent = '☕ Lanjut Aktivasi QRIS'; showErr('Koneksi ke info.kwhotspot.online bermasalah.'); });
     });
+
+    function refreshCoffee() {
+      document.getElementById('qrStatus').textContent = '⏳ Membuat nominal QRIS baru...';
+      fetch('/simple/register?ajax=coffee_refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ajax: 'coffee_refresh' }) })
+        .then(r => r.json()).then(d => {
+          if (!d.ok) { document.getElementById('qrStatus').textContent = '⚠️ ' + (d.message || 'Gagal'); return; }
+          document.getElementById('qrImg').src = d.qr_image;
+          document.getElementById('qrAmt').textContent = 'Rp ' + Number(d.amount || 0).toLocaleString('id-ID');
+          if (d.merchant) document.getElementById('qrMerchant').textContent = d.merchant;
+          document.getElementById('qrStatus').textContent = '🔄 Menunggu pembayaran...';
+          clearInterval(pollTmr);
+          pollTmr = setInterval(checkNow, 4000);
+        }).catch(() => { document.getElementById('qrStatus').textContent = '⚠️ Gagal terhubung ke info.kwhotspot.online'; });
+    }
 
     function checkNow() {
       fetch('/simple/register?ajax=coffee_status', { cache: 'no-store' })
@@ -358,6 +414,9 @@ async function handleRegister(req, res) {
             clearInterval(pollTmr);
             document.getElementById('qrStatus').textContent = '✅ Pembayaran diterima! Mengalihkan ke Pengaturan...';
             location.href = d.redirect;
+          } else if (d && d.expired) {
+            clearInterval(pollTmr);
+            document.getElementById('qrStatus').textContent = '⌛ QRIS kedaluwarsa. Klik Nominal Baru.';
           }
         }).catch(() => {});
     }

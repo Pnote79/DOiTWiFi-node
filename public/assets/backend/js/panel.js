@@ -253,6 +253,10 @@
                 card.style.cssText = 'pointer-events:auto;background:' + meta.bg + ';color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 14px 34px rgba(15,23,42,.38);border:1px solid ' + meta.border + ';font-family:system-ui,-apple-system,sans-serif;';
 
                 var needPerm = ('Notification' in w) && Notification.permission === 'default';
+                var depBtns = (tp === 'deposit' && item.id)
+                    ? '<button type="button" class="doit-ag-acc" data-id="' + Number(item.id) + '" style="border:0;background:#16a34a;color:#fff;font-size:11.5px;font-weight:800;padding:6px 10px;border-radius:8px;cursor:pointer;">✅ ACC</button>' +
+                      '<button type="button" class="doit-ag-rej" data-id="' + Number(item.id) + '" style="border:1px solid rgba(255,255,255,.45);background:rgba(153,27,27,.45);color:#fff;font-size:11.5px;font-weight:700;padding:6px 9px;border-radius:8px;cursor:pointer;">✖ Tolak</button>'
+                    : '';
                 card.innerHTML =
                     '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">' +
                         '<div style="min-width:0;">' +
@@ -262,7 +266,8 @@
                         '</div>' +
                         '<button type="button" class="doit-ag-x" style="border:0;background:rgba(255,255,255,.18);color:#fff;width:24px;height:24px;border-radius:7px;cursor:pointer;font-weight:800;flex-shrink:0;">×</button>' +
                     '</div>' +
-                    '<div style="display:flex;gap:6px;margin-top:9px;">' +
+                    '<div style="display:flex;gap:6px;margin-top:9px;flex-wrap:wrap;">' +
+                        depBtns +
                         '<a href="' + w.DOIT_AGENDA_URL + '?type=' + encodeURIComponent(tp) + '&status=aktif" style="flex:1;text-align:center;background:#fff;color:#0f172a;text-decoration:none;font-size:11.5px;font-weight:800;padding:6px 9px;border-radius:8px;">📋 Buka Agenda</a>' +
                         (needPerm ? '<button type="button" class="doit-ag-perm" style="border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.15);color:#fff;font-size:11px;font-weight:700;padding:6px 8px;border-radius:8px;cursor:pointer;">🔔 Aktifkan Notif</button>' : '') +
                     '</div>';
@@ -270,6 +275,39 @@
                 stack.appendChild(card);
                 var xBtn = card.querySelector('.doit-ag-x');
                 if (xBtn) xBtn.addEventListener('click', function () { card.remove(); });
+                var bindDepAct = function (selector, actName, confirmText) {
+                    var btn = card.querySelector(selector);
+                    if (!btn) return;
+                    btn.addEventListener('click', function () {
+                        if (!w.confirm(confirmText)) return;
+                        btn.disabled = true;
+                        btn.textContent = '⏳...';
+                        w.fetch(w.DOIT_AGENDA_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ act: actName, id: Number(item.id) })
+                        })
+                            .then(function (r) { return r.json(); })
+                            .then(function (res) {
+                                if (res && res.ok) {
+                                    card.style.background = actName === 'acc_deposit' ? 'linear-gradient(135deg,#065f46,#059669)' : 'linear-gradient(135deg,#475569,#334155)';
+                                    card.innerHTML = '<div style="font-size:12.5px;font-weight:800;">' + (actName === 'acc_deposit' ? '✅ ' : '❌ ') + agEsc(res.message || 'Diproses.') + '</div>';
+                                    w.setTimeout(function () { if (card.parentNode) card.remove(); }, 4000);
+                                    pollAgendaLive();
+                                } else {
+                                    btn.disabled = false;
+                                    btn.textContent = actName === 'acc_deposit' ? '✅ ACC' : '✖ Tolak';
+                                    w.alert((res && (res.error || res.message)) || 'Gagal memproses deposit.');
+                                }
+                            })
+                            .catch(function () {
+                                btn.disabled = false;
+                                btn.textContent = actName === 'acc_deposit' ? '✅ ACC' : '✖ Tolak';
+                            });
+                    });
+                };
+                bindDepAct('.doit-ag-acc', 'acc_deposit', 'ACC Deposit ' + agRp(item.package_amount) + ' untuk ' + (item.customer_name || '-') + '?');
+                bindDepAct('.doit-ag-rej', 'reject_deposit', 'Tolak permintaan deposit ' + (item.ticket_no || '') + '?');
                 var pBtn = card.querySelector('.doit-ag-perm');
                 if (pBtn) {
                     pBtn.addEventListener('click', function () {
@@ -278,7 +316,7 @@
                         }).catch(function () {});
                     });
                 }
-                w.setTimeout(function () { if (card.parentNode) card.remove(); }, 18000);
+                w.setTimeout(function () { if (card.parentNode) card.remove(); }, tp === 'deposit' ? 45000 : 18000);
 
                 pushOsNotif(
                     meta.icon + ' ' + meta.label + ' — ' + (item.customer_name || '-'),

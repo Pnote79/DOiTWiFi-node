@@ -21,6 +21,7 @@ const {
 } = require('./shop');
 const { makeGateway } = require('../lib/qris');
 const { shopNotifyOrderNew, shopTgDeletePendingOrderMessages, tgSendMessage } = require('../lib/telegram');
+const { createDepositRequest } = require('../lib/deposit');
 const {
   e,
   safeJson,
@@ -865,19 +866,28 @@ async function handleSellerApi(req, res) {
     const amount = Number(String(req.body.amount || '0').replace(/\D+/g, '')) || 0;
     const note = String(req.body.message || req.body.note || '').trim();
     if (amount < 10000) return res.json({ ok: false, message: 'Minimal permintaan deposit adalah Rp 10.000.' }, 400);
-    const t = store.agendaCreateTicket({
-      type: 'deposit', customer_name: user.username, phone: user.phone || '-',
-      address: `Saldo saat ini: Rp ${formatNumber(user.balance)}`,
-      package_name: 'Deposit Saldo Seller', package_amount: amount,
-      description: note || 'Permintaan deposit saldo via Panel Seller',
-      schedule_date: nowDate(), source: 'seller_web', router_id: Number(router.id || 0),
-    });
-    tgSendMessage(
-      `📥 <b>REQ DEPOSIT SELLER (WEB)</b>\n🎫 Tiket: <code>${e(t.ticket_no)}</code>\n👤 Seller: <b>${e(user.username)}</b>\n💰 Nominal: <b>Rp ${formatNumber(amount)}</b>\n📝 Pesan: <i>${e(note || '-')}</i>`,
-      {},
-      router
-    ).catch(() => {});
-    return res.json({ ok: true, ticket_no: t.ticket_no, tg_sent: true, message: `Permintaan deposit Rp ${formatNumber(amount)} (${t.ticket_no}) tercatat di Dashboard Admin.` });
+    try {
+      const out = await createDepositRequest({
+        user,
+        amount,
+        note,
+        source: 'seller_web',
+        router,
+      });
+      const msg = out.tg_sent
+        ? `Permintaan deposit Rp ${formatNumber(amount)} (${out.ticket.ticket_no}) terkirim ke Telegram Admin & Notifikasi Dashboard Admin.`
+        : `Permintaan deposit Rp ${formatNumber(amount)} (${out.ticket.ticket_no}) tercatat di Dashboard Admin.${out.tg_note ? ` (Telegram: ${out.tg_note})` : ''}`;
+      return res.json({
+        ok: true,
+        ticket_no: out.ticket.ticket_no,
+        ticket_id: out.ticket.id,
+        tg_sent: out.tg_sent,
+        tg_note: out.tg_note,
+        message: msg,
+      });
+    } catch (err) {
+      return res.json({ ok: false, message: `Gagal mencatat permintaan deposit: ${err.message}` }, 500);
+    }
   }
 
   if (action === 'bill_pay') {

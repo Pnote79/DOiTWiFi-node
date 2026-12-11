@@ -24,6 +24,7 @@ const { settlePaid, markPaidInRouterQueue } = require('./shop');
 const { parseMikrotikIncomeScripts, getOrderSqliteIncomeFallback } = require('./rpc');
 const { makeDynamicQris } = require('../lib/qris');
 const { loadTelegramConfig, ensureWebhookSecret } = require('../lib/telegram');
+const { approveDepositTicket, rejectDepositTicket } = require('../lib/deposit');
 const {
   e,
   APP_VERSION,
@@ -271,6 +272,18 @@ window.ADMIN_HOME_CFG = {
 <script src="/assets/backend/js/admin-home.js"></script>
 <script>
 (function () {
+  var AGENDA_URL = '/simple/admin/agenda';
+  var lastSig = null;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function rp(n) {
+    return 'Rp ' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+  }
+
   window.addEventListener('doit:agenda-live', function (ev) {
     var d = ev && ev.detail;
     if (!d || !d.ok || !d.summary) return;
@@ -279,6 +292,79 @@ window.ADMIN_HOME_CFG = {
     if (p) p.textContent = String(s.psb_open || 0);
     if (t) t.textContent = String(s.trouble_open || 0);
     if (dep) dep.textContent = String(s.deposit_open || 0);
+
+    var items = Array.isArray(d.recent) ? d.recent : [];
+    var sig = [d.latest_id, s.psb_open, s.trouble_open, s.deposit_open, items.map(function (x) { return x.id + ':' + x.status; }).join(',')].join('|');
+    if (lastSig === null) { lastSig = sig; return; }
+    if (sig === lastSig) return;
+    lastSig = sig;
+
+    var body = document.getElementById('home-agenda-body');
+    if (!body) return;
+    if (!items.length) {
+      body.innerHTML = '<div class="text-center muted py-3" style="font-size:13px;">Tidak ada antrean PSB, gangguan, atau permintaan deposit seller yang belum selesai. <a href="' + esc(AGENDA_URL) + '" class="ml-1 font-weight-bold">+ Tambah Agenda</a></div>';
+      return;
+    }
+    var csrf = d.csrf || '';
+    var rows = items.slice(0, 10).map(function (ag) {
+      var tp = String(ag.type || 'psb');
+      var isPsb = tp === 'psb', isDep = tp === 'deposit';
+      var st = String(ag.status || 'baru');
+      var badge = isDep
+        ? '<span class="badge badge-warning" style="color:#1f2937;">💰 DEPOSIT</span>'
+        : (isPsb ? '<span class="badge badge-success">🏠 PSB</span>' : '<span class="badge badge-danger">🛠️ TROUBLE</span>');
+      var detail = '';
+      if (isDep) {
+        detail += '<strong class="text-primary">' + rp(ag.package_amount) + '</strong> <span class="small muted">(Top Up Saldo)</span>';
+      } else if (isPsb && ag.package_name) {
+        detail += '<strong class="text-success">' + esc(ag.package_name) + '</strong>' + (Number(ag.package_amount) > 0 ? ' <span class="small muted">(' + rp(ag.package_amount) + ')</span>' : '');
+      }
+      if (ag.description) detail += '<div class="small">' + esc(String(ag.description).slice(0, 90)) + '</div>';
+
+      var acts = '';
+      if (isDep) {
+        acts += '<form method="post" action="' + esc(AGENDA_URL) + '" class="d-inline" onsubmit="return confirm(\'ACC Deposit ' + esc(rp(ag.package_amount)) + ' untuk ' + esc(ag.customer_name) + '?\');">'
+          + '<input type="hidden" name="csrf" value="' + esc(csrf) + '">'
+          + '<input type="hidden" name="action" value="acc_deposit">'
+          + '<input type="hidden" name="return_to" value="home">'
+          + '<input type="hidden" name="id" value="' + Number(ag.id) + '">'
+          + '<button type="submit" class="btn btn-success btn-sm py-0 px-2 font-weight-bold">✅ ACC</button></form> ';
+        acts += '<form method="post" action="' + esc(AGENDA_URL) + '" class="d-inline" onsubmit="return confirm(\'Tolak deposit ' + esc(ag.ticket_no) + '?\');">'
+          + '<input type="hidden" name="csrf" value="' + esc(csrf) + '">'
+          + '<input type="hidden" name="action" value="reject_deposit">'
+          + '<input type="hidden" name="return_to" value="home">'
+          + '<input type="hidden" name="id" value="' + Number(ag.id) + '">'
+          + '<button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">✖ Tolak</button></form>';
+      } else {
+        if (st === 'baru') {
+          acts += '<form method="post" action="' + esc(AGENDA_URL) + '" class="d-inline">'
+            + '<input type="hidden" name="csrf" value="' + esc(csrf) + '">'
+            + '<input type="hidden" name="action" value="set_status">'
+            + '<input type="hidden" name="return_to" value="home">'
+            + '<input type="hidden" name="id" value="' + Number(ag.id) + '">'
+            + '<input type="hidden" name="status" value="proses">'
+            + '<button type="submit" class="btn btn-outline-primary btn-sm py-0 px-2">▶ Proses</button></form> ';
+        }
+        acts += '<form method="post" action="' + esc(AGENDA_URL) + '" class="d-inline">'
+          + '<input type="hidden" name="csrf" value="' + esc(csrf) + '">'
+          + '<input type="hidden" name="action" value="set_status">'
+          + '<input type="hidden" name="return_to" value="home">'
+          + '<input type="hidden" name="id" value="' + Number(ag.id) + '">'
+          + '<input type="hidden" name="status" value="selesai">'
+          + '<button type="submit" class="btn btn-outline-success btn-sm py-0 px-2">✅ Selesai</button></form>';
+      }
+      return '<tr>'
+        + '<td class="pl-3 text-nowrap">' + badge + '<div class="small text-monospace muted">' + esc(ag.ticket_no) + '</div></td>'
+        + '<td><strong>' + esc(ag.customer_name) + '</strong><div class="small muted">' + esc(ag.address || ag.phone || (isDep ? 'Seller Web' : '-')) + '</div></td>'
+        + '<td style="max-width:260px;">' + detail + '</td>'
+        + '<td class="small text-nowrap">' + esc(ag.schedule_date || String(ag.created_at || '').slice(0, 16)) + (ag.technician ? '<div class="muted">👷 ' + esc(ag.technician) + '</div>' : '') + '</td>'
+        + '<td><span class="badge ' + (st === 'proses' ? 'badge-primary' : 'badge-warning') + '">' + esc(st.toUpperCase()) + '</span></td>'
+        + '<td class="text-right pr-3 text-nowrap">' + acts + '</td>'
+        + '</tr>';
+    }).join('');
+    body.innerHTML = '<div class="table-responsive"><table class="table table-sm table-hover mb-0" style="font-size:13px;">'
+      + '<thead><tr><th class="pl-3">Jenis / Tiket</th><th>Pelanggan / Seller</th><th>Paket / Nominal / Keluhan</th><th>Jadwal</th><th>Status</th><th class="text-right pr-3">Aksi Cepat</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody></table></div>';
   });
 })();
 </script>`;
@@ -469,7 +555,7 @@ function renderAdminSettings(req, res) {
 
 // ==================== 3. AGENDA & DEPOSIT (/simple/admin/agenda) ====================
 
-function handleAdminAgenda(req, res) {
+async function handleAdminAgenda(req, res) {
   if (!requireAdmin(req, res, req.query.ajax === 'live' || req.method === 'POST')) return;
   const router = store.resolveActiveRouter(req);
   const rid = Number(router.id || 0);
@@ -478,7 +564,13 @@ function handleAdminAgenda(req, res) {
     const summary = store.agendaSummaryCounts(rid);
     const recent = store.agendaListTickets({ status: 'aktif', routerId: rid, limit: 15 });
     const latestId = recent.reduce((m, r) => Math.max(m, Number(r.id || 0)), 0);
-    return res.json({ ok: true, summary, latest_id: latestId, recent });
+    return res.json({
+      ok: true,
+      summary,
+      latest_id: latestId,
+      recent,
+      csrf: req.ensureCsrf('agenda_csrf'),
+    });
   }
 
   if (req.method === 'POST') {
@@ -487,12 +579,12 @@ function handleAdminAgenda(req, res) {
     const returnToHome = String(req.body.return_to || '') === 'home';
     const db = store.app();
 
-    const finish = (ok, msg) => {
+    const finish = (ok, msg, extra = {}) => {
       if (returnToHome) {
         req.session[ok ? 'agenda_flash_ok' : 'agenda_flash_err'] = msg;
         return res.redirect('/simple/admin');
       }
-      return res.json(ok ? { ok: true, message: msg } : { ok: false, error: msg }, ok ? 200 : 400);
+      return res.json(ok ? { ok: true, message: msg, ...extra } : { ok: false, error: msg, ...extra }, ok ? 200 : 400);
     };
 
     if (act === 'create') {
@@ -517,24 +609,20 @@ function handleAdminAgenda(req, res) {
     }
 
     if (act === 'acc_deposit' && id > 0) {
-      const t = db.prepare('SELECT * FROM agenda_tickets WHERE id=?').get(id);
-      if (!t || t.status === 'selesai') return finish(false, 'Tiket tidak valid atau sudah selesai.');
-      const seller = store.findUserByUsername(t.customer_name);
-      const amt = Number(t.package_amount || 0);
-      if (seller && amt > 0) {
-        const newBal = Number(seller.balance || 0) + amt;
-        db.prepare('UPDATE users SET balance=? WHERE id=?').run(newBal, seller.id);
-        db.prepare(
-          'INSERT INTO topup_logs (user_id, seller_name, amount, balance_after, message, is_read, created_at) VALUES (?,?,?,?,?,0,?)'
-        ).run(seller.id, seller.username, amt, newBal, `Deposit Manual ACC (${t.ticket_no})`, nowDateTime());
-      }
-      db.prepare("UPDATE agenda_tickets SET status='selesai', updated_at=? WHERE id=?").run(nowDateTime(), id);
-      return finish(true, 'Deposit disetujui & saldo seller ditambahkan.');
+      const actor = `Dashboard (${req.session.username || 'admin'})`;
+      const result = await approveDepositTicket(id, { actor, router, notifyAdminFallback: true });
+      if (!result.ok) return finish(false, result.error || 'Gagal menyetujui deposit.');
+      return finish(true, result.message, {
+        ticket_no: result.ticket.ticket_no,
+        balance_after: result.balance_after,
+      });
     }
 
     if (act === 'reject_deposit' && id > 0) {
-      db.prepare("UPDATE agenda_tickets SET status='batal', updated_at=? WHERE id=?").run(nowDateTime(), id);
-      return finish(true, 'Permintaan deposit ditolak.');
+      const actor = `Dashboard (${req.session.username || 'admin'})`;
+      const result = await rejectDepositTicket(id, { actor, router, notifyAdminFallback: true });
+      if (!result.ok) return finish(false, result.error || 'Gagal menolak deposit.');
+      return finish(true, result.message, { ticket_no: result.ticket.ticket_no });
     }
 
     return finish(false, 'Aksi tidak valid');
@@ -1271,28 +1359,212 @@ function handlePublicInvoice(req, res) {
 </div></body></html>`);
 }
 
-// ==================== 12. ABOUT & PHASE-2 PLACEHOLDERS ====================
+// ==================== 12. ABOUT & TRAKTIR COFFEE (via info.kwhotspot.online) ====================
 
-function handleAdminAbout(req, res) {
-  if (!requireAdmin(req, res)) return;
+const COFFEE_CENTRAL_URL = process.env.COFFEE_VERIFY_URL || 'https://info.kwhotspot.online/shop/coffee_check.php';
+
+async function handleAdminAbout(req, res) {
+  const ajax = String(req.query.ajax || req.body?.ajax || '').trim();
+  if (!requireAdmin(req, res, Boolean(ajax))) return;
+
+  if (ajax === 'coffee_create') {
+    try {
+      const os = require('node:os');
+      const router = store.resolveActiveRouter(req);
+      const host = req.headers.host || 'localhost';
+      const params = new URLSearchParams({
+        action: 'create',
+        inst_host: host,
+        inst_url: `${req.origin}/simple/admin/about`,
+        inst_type: `Traktir Coffee (${router.hotspot_dns || router.name || 'DOiTWiFi'})`,
+        inst_sw: `Admin @${req.session.username || 'admin'}`,
+        inst_os: `${os.platform()} / Node ${process.version}`,
+        inst_hostname: os.hostname() || 'doitwifi-node',
+        inst_php: `Node ${process.version}`,
+        inst_app_ver: `v${APP_VERSION}`,
+      });
+      const sep = COFFEE_CENTRAL_URL.includes('?') ? '&' : '?';
+      const resp = await fetch(`${COFFEE_CENTRAL_URL}${sep}${params.toString()}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'DOiTWiFi-About/2.4-node' },
+        signal: AbortSignal.timeout(12000),
+      });
+      const j = await resp.json();
+      if (!j || !j.ok) {
+        return res.json({ ok: false, message: (j && j.message) || 'Gagal membuat QRIS di info.kwhotspot.online.' }, 502);
+      }
+      const qrString = String(j.qr_string || '').trim();
+      const qrImage =
+        String(j.qr_image || '').trim() ||
+        (qrString ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=8&data=${encodeURIComponent(qrString)}` : '');
+      return res.json({
+        ok: true,
+        token: j.token || '',
+        amount: Number(j.amount || 0),
+        merchant: j.merchant_name || j.merchant || 'KWHotspot',
+        provider: j.provider || 'QRIS',
+        qr_string: qrString,
+        qr_image: qrImage,
+        expires_at: Number(j.expires_at || 0),
+      });
+    } catch (err) {
+      return res.json({ ok: false, message: `Tidak dapat terhubung ke info.kwhotspot.online: ${err.message}` }, 502);
+    }
+  }
+
+  if (ajax === 'coffee_check') {
+    const token = String(req.query.token || req.body?.token || '').trim();
+    if (!token) return res.json({ ok: false, paid: false, message: 'Token tidak valid.' }, 400);
+    try {
+      const sep = COFFEE_CENTRAL_URL.includes('?') ? '&' : '?';
+      const resp = await fetch(`${COFFEE_CENTRAL_URL}${sep}action=check&token=${encodeURIComponent(token)}`, {
+        headers: { Accept: 'application/json', 'User-Agent': 'DOiTWiFi-About/2.4-node' },
+        signal: AbortSignal.timeout(10000),
+      });
+      const j = await resp.json();
+      return res.json({
+        ok: Boolean(j && j.ok),
+        paid: Boolean(j && (j.paid === true || String(j.status || '').toLowerCase() === 'paid')),
+        remaining: typeof j?.remaining === 'number' ? j.remaining : null,
+        amount: Number(j?.amount || 0),
+        paid_at: j?.paid_at || '',
+        message: j?.message || '',
+      });
+    } catch (err) {
+      return res.json({ ok: false, paid: false, message: err.message });
+    }
+  }
+
   const mem = process.memoryUsage();
+  const danaUrl = 'https://link.dana.id/qr/8u8o9e7';
+  const qrDana = `https://quickchart.io/qr?text=${encodeURIComponent(danaUrl)}&size=180&margin=1`;
+  const year = new Date().getFullYear();
+
   const content = `
-<header class="pro-topbar">
-  <div><h2>🚀 Tentang DOiTWiFi Node.js</h2><div class="pro-sub">Informasi versi container, penggunaan memori &amp; daftar fitur aktif</div></div>
-</header>
-<div class="pro-wrap">
-  <div class="card" style="max-width:720px;"><div class="card-body">
-    <table class="table table-sm mb-0">
-      <tr><th>Versi</th><td><code>v${APP_VERSION}</code></td></tr>
-      <tr><th>Runtime</th><td>Node.js <code>${e(process.version)}</code> (Built-in SQLite3, Zero-Bloat)</td></tr>
-      <tr><th>Memori RSS</th><td><strong>${formatBytes(mem.rss)}</strong> (Heap: ${formatBytes(mem.heapUsed)})</td></tr>
-      <tr><th>Uptime Proses</th><td>${Math.floor(process.uptime())} detik</td></tr>
-      <tr><th>Phase 1 (Aktif)</th><td>Auth, Dashboard, Settings, Tagihan/Shop QRIS, PayHook Webhook, PPP Redeem, Hotspot, PPPoE, Static/AP, ACS, Income, Billing, HMAC Invoice, Orders, Sellers, Agenda/Deposit, Telegram Bot</td></tr>
-      <tr><th>Phase 2 (Aktif)</th><td>Teknisi Dashboard &amp; API, NetMap/ODP Leaflet + Live MikroTik Status, Media &amp; Banner Editor, Multi-Router &amp; Admin Tenant CRUD, Backup &amp; Restore SQLite</td></tr>
-    </table>
-  </div></div>
-</div>`;
-  res.html(renderLayout(req, { pageTitle: 'Tentang Sistem', content }));
+<div class="container py-4">
+  <div class="row justify-content-center">
+    <div class="col-md-10 col-lg-9">
+      <div class="card about-card">
+        <div class="card-body p-4 p-md-5">
+          <div class="text-center mb-4">
+            <div class="mb-2" style="font-size:48px;">ℹ️</div>
+            <h1 class="h2 font-weight-bold mb-1" style="color: #1abc9c;">About DOiTWiFi</h1>
+            <p class="text-muted">Management Platform System — v${e(APP_VERSION)} Pro Edition (Node.js ${e(process.version)})</p>
+          </div>
+
+          <div class="row">
+            <div class="col-lg-7">
+              <h5 class="section-title">🚀 Apa itu DOiTWiFi?</h5>
+              <p style="font-size: 0.95rem;">
+                <strong>DOiTWiFi</strong> (KWHotspot) adalah platform manajemen ISP dan Hotspot mandiri (RT/RW Net) yang dirancang untuk efisiensi operasional MikroTik.
+                Edisi <strong>Node.js Alpine</strong> ini ringan dan optimal untuk Container MikroTik RouterOS.
+              </p>
+
+              <h5 class="section-title mt-4">🛠️ Teknologi &amp; Fitur</h5>
+              <ul class="list-unstyled tech-list" style="font-size: 0.9rem;">
+                <li><i class="fas fa-check-circle"></i> <strong>RouterOS API:</strong> Integrasi v6 &amp; v7 real-time.</li>
+                <li><i class="fas fa-check-circle"></i> <strong>Monitoring:</strong> Traffic, CPU/RAM &amp; log live.</li>
+                <li><i class="fas fa-check-circle"></i> <strong>Billing &amp; QRIS:</strong> Tagihan bulanan, kwitansi &amp; PayHook.</li>
+                <li><i class="fas fa-check-circle"></i> <strong>Hotspot &amp; Seller:</strong> Deposit 2 jalur (Telegram + Dashboard ACC).</li>
+                <li><i class="fas fa-check-circle"></i> <strong>TR-069 / ACS &amp; NetMap:</strong> Manajemen ONT &amp; peta ODP.</li>
+                <li><i class="fas fa-check-circle"></i> <strong>Runtime:</strong> RSS <strong>${formatBytes(mem.rss)}</strong> · Heap ${formatBytes(mem.heapUsed)} · Uptime ${Math.floor(process.uptime())} dtk.</li>
+              </ul>
+            </div>
+
+            <div class="col-lg-5 text-center mt-4 mt-lg-0">
+              <div class="p-3" style="background: rgba(255,255,255,0.03); border-radius: 14px; border: 1px dashed var(--th-border, #30363d);">
+                <h6 class="mb-2 text-warning font-weight-bold">☕ Traktir Coffee / Dukung Developer</h6>
+                <p class="small text-muted mb-3">QRIS Traktir Coffee diproses otomatis di <code>info.kwhotspot.online</code></p>
+
+                <div id="coffee-qris-box" style="display:none;" class="mb-3">
+                  <div class="qr-box mb-2" style="background:#fff;padding:8px;border-radius:12px;display:inline-block;">
+                    <img id="coffee-qr-img" src="" alt="QRIS Traktir Coffee" class="img-fluid" style="width:185px;height:185px;">
+                  </div>
+                  <div id="coffee-amt" class="font-weight-bold" style="font-size:1.2rem;color:#1abc9c;">Rp 0</div>
+                  <div id="coffee-status" class="small text-muted mt-1">🔄 Menunggu pembayaran QRIS...</div>
+                  <button type="button" class="btn btn-xs btn-outline-secondary mt-2" onclick="startTraktirCoffee()">♻️ Nominal Baru</button>
+                </div>
+
+                <div id="coffee-dana-box">
+                  <div class="qr-box mb-2">
+                    <img src="${qrDana}" alt="QR DANA" class="img-fluid" style="width: 155px; height: 155px; border-radius: 10px;">
+                  </div>
+                  <p class="mb-0 font-weight-bold">DANA: 081328969125</p>
+                  <p class="small text-muted mb-2">A.N: SURATNA</p>
+                </div>
+
+                <button type="button" id="btn-traktir-coffee" class="btn btn-sm btn-warning btn-block font-weight-bold mb-2" onclick="startTraktirCoffee()">
+                  ☕ Traktir Coffee via QRIS (info.kwhotspot.online)
+                </button>
+                <a href="${danaUrl}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary btn-block">
+                  <i class="fas fa-external-link-alt mr-1"></i> Buka Aplikasi DANA
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <hr class="my-4">
+          <div class="text-center">
+            <h5 class="section-title mb-3">👥 Project Collaborators</h5>
+            <div class="d-flex flex-wrap justify-content-center">
+              <span class="badge badge-info badge-dev p-2 m-1">pnote (Lead Dev)</span>
+              <span class="badge badge-secondary badge-dev p-2 m-1">Gemini (Google AI)</span>
+              <span class="badge badge-dark badge-dev p-2 m-1">GPT (OpenAI)</span>
+            </div>
+            <p class="mt-3 small text-muted mb-0">&copy; ${year} <strong>DOiTWiFi</strong> Project · All Rights Reserved.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var coffeeToken = '';
+  var coffeeTimer = null;
+  window.startTraktirCoffee = function () {
+    var btn = document.getElementById('btn-traktir-coffee');
+    var st = document.getElementById('coffee-status');
+    btn.disabled = true;
+    btn.textContent = '⏳ Menghubungi info.kwhotspot.online...';
+    clearInterval(coffeeTimer);
+    fetch('/simple/admin/about?ajax=coffee_create', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        btn.disabled = false;
+        btn.textContent = '☕ Traktir Coffee via QRIS (info.kwhotspot.online)';
+        if (!d || !d.ok) {
+          Swal.fire('Gagal', (d && d.message) || 'Tidak dapat membuat QRIS Traktir Coffee.', 'error');
+          return;
+        }
+        coffeeToken = d.token;
+        document.getElementById('coffee-dana-box').style.display = 'none';
+        document.getElementById('coffee-qris-box').style.display = 'block';
+        document.getElementById('coffee-qr-img').src = d.qr_image;
+        document.getElementById('coffee-amt').textContent = 'Rp ' + Number(d.amount || 0).toLocaleString('id-ID');
+        st.textContent = '🔄 Menunggu pembayaran QRIS (' + (d.merchant || 'KWHotspot') + ')...';
+        coffeeTimer = setInterval(function () {
+          if (!coffeeToken) return;
+          fetch('/simple/admin/about?ajax=coffee_check&token=' + encodeURIComponent(coffeeToken), { cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (c) {
+              if (c && c.paid) {
+                clearInterval(coffeeTimer);
+                st.innerHTML = '<strong style="color:#16a34a;">✅ Terima kasih! Traktir Coffee diterima (' + (c.paid_at || 'Lunas') + ').</strong>';
+                Swal.fire('Terima Kasih! ☕', 'Pembayaran Traktir Coffee Anda sudah dikonfirmasi oleh info.kwhotspot.online.', 'success');
+              }
+            }).catch(function () {});
+        }, 4000);
+      })
+      .catch(function () {
+        btn.disabled = false;
+        btn.textContent = '☕ Traktir Coffee via QRIS (info.kwhotspot.online)';
+        Swal.fire('Gagal', 'Koneksi ke info.kwhotspot.online bermasalah.', 'error');
+      });
+  };
+})();
+</script>`;
+
+  res.html(renderLayout(req, { pageTitle: 'About DOiTWiFi', pageCss: ['css/admin-about.css'], content }));
 }
 
 function makePhase2Placeholder(title, desc) {

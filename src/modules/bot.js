@@ -8,6 +8,12 @@
 const crypto = require('node:crypto');
 const store = require('../lib/db');
 const { loadTelegramConfig, tgRequest, tgSendMessage } = require('../lib/telegram');
+const {
+  isAdminChatId,
+  createDepositRequest,
+  approveDepositTicket,
+  rejectDepositTicket,
+} = require('../lib/deposit');
 const { searchCustomerQueues, markPaidInRouterQueue } = require('./shop');
 const { getOrderSqliteIncomeFallback } = require('./rpc');
 const { e, formatNumber, formatBytes, nowDateTime } = require('../lib/utils');
@@ -21,7 +27,132 @@ function isAuthorizedChat(chatId, cfg) {
   return Boolean(user && Number(user.is_active) === 1);
 }
 
+async function processCallbackQuery(cb) {
+  const cbId = String(cb.id || '');
+  const chatId = String(cb.message?.chat?.id || cb.from?.id || '');
+  const messageId = Number(cb.message?.message_id || 0);
+  const data = String(cb.data || '').trim();
+  const actorName = cb.from?.username
+    ? `@${cb.from.username}`
+    : [cb.from?.first_name, cb.from?.last_name].filter(Boolean).join(' ') || 'Admin Telegram';
+  const router = store.resolveActiveRouter();
+  const cfg = loadTelegramConfig(router);
+
+  const answer = (text, showAlert = false) =>
+    tgRequest('answerCallbackQuery', { callback_query_id: cbId, text: String(text || '').slice(0, 190), show_alert: showAlert }, cfg, 8000);
+
+  const editCurrentMsg = (html) => {
+    if (!chatId || !messageId) return Promise.resolve();
+    return tgRequest(
+      'editMessageText',
+      { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML' },
+      cfg,
+      8000
+    );
+  };
+
+  if (!isAdminChatId(chatId, cfg)) {
+    await answer('Hanya Admin yang dapat memproses permintaan deposit.', true);
+    return;
+  }
+
+  // 1. Primary ticket-based ACC / Reject: acc_dep_<id> | rej_dep_<id>
+  let m = data.match(/^(acc|rej)_dep_(\d+)$/);
+  if (m) {
+    const kind = m[1];
+    const ticketId = Number(m[2]);
+    // Ensure current message is tracked so it gets edited cleanly even if sent before restart
+    if (messageId) store.agendaSaveTgMessage(ticketId, chatId, messageId);
+
+    if (kind === 'acc') {
+      const res = await approveDepositTicket(ticketId, { actor: `Telegram (${actorName})`, router });
+      if (res.ok) {
+        await answer(`✅ ACC Rp ${formatNumber(res.amount)} untuk ${res.seller.username}!`);
+      } else {
+        await answer(res.error || 'Gagal memproses ACC.', true);
+        if (res.already && res.ticket) {
+          const stLbl = res.status === 'selesai' ? '✅ SUDAH DISETUJUI SEBELUMNYA' : '❌ SUDAH DITOLAK SEBELUMNYA';
+          await editCurrentMsg(
+            `${stLbl}\n🎫 Tiket: <code>${e(res.ticket.ticket_no)}</code>\n👤 Seller: <b>${e(res.ticket.customer_name)}</b>\n💰 Nominal: <b>Rp ${formatNumber(res.ticket.package_amount)}</b>`
+          );
+        }
+      }
+      return;
+    }
+
+    const res = await rejectDepositTicket(ticketId, { actor: `Telegram (${actorName})`, router });
+    if (res.ok) {
+      await answer(`❌ Deposit ${res.ticket.ticket_no} ditolak.`);
+    } else {
+      await answer(res.error || 'Gagal menolak deposit.', true);
+      if (res.already && res.ticket) {
+        const stLbl = res.status === 'selesai' ? '✅ SUDAH DISETUJUI SEBELUMNYA' : '❌ SUDAH DITOLAK SEBELUMNYA';
+        await editCurrentMsg(
+          `${stLbl}\n🎫 Tiket: <code>${e(res.ticket.ticket_no)}</code>\n👤 Seller: <b>${e(res.ticket.customer_name)}</b>\n💰 Nominal: <b>Rp ${formatNumber(res.ticket.package_amount)}</b>`
+        );
+      }
+    }
+    return;
+  }
+
+  // 2. Legacy callback format compatibility: acc_web_<uname>_<amt> / rej_web_<uname> / acc_tp_<chatId>_<amt> / rej_tp_<chatId>
+  m = data.match(/^acc_(web|tp)_(.+)_(\d+)$/);
+  if (m) {
+    const byChat = m[1] === 'tp';
+    const ident = m[2];
+    const amt = Number(m[3]);
+    const seller = byChat ? store.findUserByChatId(ident) : store.findUserByUsername(ident);
+    if (!seller) {
+      await answer('Seller tidak ditemukan.', true);
+      return;
+    }
+    let ticket = store.agendaFindOpenDeposit(seller.username, amt);
+    if (!ticket) {
+      ticket = store.agendaCreateTicket({
+        type: 'deposit',
+        customer_name: seller.username,
+        phone: seller.phone || '-',
+        address: `Saldo saat ini: Rp ${formatNumber(seller.balance)}`,
+        package_name: 'Deposit Saldo Seller',
+        package_amount: amt,
+        description: 'ACC Deposit via Telegram (Legacy)',
+        schedule_date: nowDateTime().slice(0, 10),
+        source: 'telegram',
+        router_id: Number(router.id || 0),
+      });
+    }
+    if (messageId) store.agendaSaveTgMessage(ticket.id, chatId, messageId);
+    const res = await approveDepositTicket(ticket.id, { actor: `Telegram (${actorName})`, router });
+    await answer(res.ok ? `✅ ACC Rp ${formatNumber(amt)} untuk ${seller.username}!` : res.error || 'Gagal ACC.', !res.ok);
+    return;
+  }
+
+  m = data.match(/^rej_(web|tp)_(.+)$/);
+  if (m) {
+    const byChat = m[1] === 'tp';
+    const ident = m[2];
+    const seller = byChat ? store.findUserByChatId(ident) : store.findUserByUsername(ident);
+    const ticket = seller ? store.agendaFindOpenDeposit(seller.username) : null;
+    if (ticket) {
+      if (messageId) store.agendaSaveTgMessage(ticket.id, chatId, messageId);
+      const res = await rejectDepositTicket(ticket.id, { actor: `Telegram (${actorName})`, router });
+      await answer(res.ok ? '❌ Deposit ditolak.' : res.error || 'Gagal menolak.', !res.ok);
+    } else {
+      await editCurrentMsg(`❌ <b>DEPOSIT DITOLAK</b> oleh ${e(actorName)} (${nowDateTime()} WIB)`);
+      await answer('❌ Permintaan deposit ditolak.');
+    }
+    return;
+  }
+
+  await answer('Tombol tidak dikenali.');
+}
+
 async function processUpdate(update) {
+  if (update && update.callback_query) {
+    await processCallbackQuery(update.callback_query);
+    return;
+  }
+
   const msg = update.message || update.edited_message;
   if (!msg || !msg.text) return;
 
@@ -62,6 +193,7 @@ async function processUpdate(update) {
         `/lunas &lt;nama/ip&gt; — Tandai Tagihan Lunas\n` +
         `/orders — 5 Order Pending/Terbaru\n` +
         `/agenda — Ringkasan Tiket PSB/Trouble/Deposit\n` +
+        `/deposit &lt;nominal&gt; [catatan] — Request Deposit Seller\n` +
         `/id — Lihat Chat ID`,
       { chat_id: chatId },
       router
@@ -219,6 +351,42 @@ async function processUpdate(update) {
     return;
   }
 
+  if (cmd === '/deposit' || cmd === '/topup') {
+    const parts = arg.split(/\s+/).filter(Boolean);
+    const amount = Number(String(parts[0] || '0').replace(/\D+/g, '')) || 0;
+    const note = parts.slice(1).join(' ').trim();
+    if (amount < 10000) {
+      await tgSendMessage(
+        'Gunakan: <code>/deposit 50000 catatan opsional</code> (minimal Rp 10.000)',
+        { chat_id: chatId },
+        router
+      );
+      return;
+    }
+    const seller = store.findUserByChatId(chatId);
+    if (!seller) {
+      await tgSendMessage(
+        `⚠️ Chat ID <code>${e(chatId)}</code> belum terhubung ke akun Seller. Isi Chat ID Anda di Panel Seller / Admin Sellers terlebih dahulu.`,
+        { chat_id: chatId },
+        router
+      );
+      return;
+    }
+    const out = await createDepositRequest({
+      user: seller,
+      amount,
+      note: note || 'Request deposit via Telegram Bot',
+      source: 'telegram',
+      router,
+    });
+    await tgSendMessage(
+      `✅ <b>Permintaan Deposit Terkirim</b>\n🎫 Tiket: <code>${e(out.ticket.ticket_no)}</code>\n💰 Nominal: <b>Rp ${formatNumber(amount)}</b>\n📡 Diteruskan ke <b>Telegram Admin</b> &amp; <b>Dashboard Admin</b>.`,
+      { chat_id: chatId },
+      router
+    );
+    return;
+  }
+
   if (cmd === '/agenda') {
     const c = store.agendaSummaryCounts(Number(router.id || 0));
     await tgSendMessage(
@@ -264,7 +432,12 @@ function startBotPolling() {
           await new Promise((r) => setTimeout(r, 15000));
           continue;
         }
-        const res = await tgRequest('getUpdates', { offset, timeout: 20, allowed_updates: ['message'] }, cfg, 28000);
+        const res = await tgRequest(
+          'getUpdates',
+          { offset, timeout: 20, allowed_updates: ['message', 'callback_query'] },
+          cfg,
+          28000
+        );
         if (res && res.ok && Array.isArray(res.result)) {
           for (const upd of res.result) {
             offset = Math.max(offset, Number(upd.update_id || 0) + 1);
