@@ -282,17 +282,103 @@ async function handleRegister(req, res) {
   <link rel="stylesheet" href="/assets/backend/css/panel.css">
   <script src="/assets/backend/js/theme.js"></script>
   <style>
-    body.login-page { background: var(--th-bg) !important; color: var(--th-text) !important; padding: 24px 14px; }
+    body.login-page {
+      background: var(--th-bg) !important;
+      color: var(--th-text) !important;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 14px;
+      margin: 0;
+      box-sizing: border-box;
+    }
     ${loginBg ? `body.login-page { background: linear-gradient(rgba(15,23,42,.68), rgba(15,23,42,.78)), url('${e(loginBg)}') center/cover no-repeat fixed !important; }` : ''}
-    .reg-card { width: 100%; max-width: 500px; background: var(--th-card) !important; border: 1px solid var(--th-border) !important; color: var(--th-text) !important; border-radius: 18px; padding: 24px; box-shadow: var(--th-shadow) !important; }
-    .reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    @media (max-width: 540px) { .reg-grid { grid-template-columns: 1fr; } }
-    .reg-card .login-input { background: var(--th-card2) !important; border-color: var(--th-border) !important; color: var(--th-text) !important; padding-left: 12px !important; }
-    .reg-card .login-input::placeholder { color: var(--th-muted); opacity: 0.7; }
-    .reg-card label, .reg-card .login-brand p { color: var(--th-muted) !important; font-size: 12px; font-weight: 700; display: block; margin-bottom: 4px; }
-    .reg-card .login-reset-link { color: var(--th-muted) !important; }
+    .reg-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--th-card) !important;
+      border: 1px solid var(--th-border) !important;
+      color: var(--th-text) !important;
+      border-radius: 18px;
+      padding: 26px 24px;
+      box-shadow: var(--th-shadow) !important;
+      box-sizing: border-box;
+    }
+    .reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 520px) { .reg-grid { grid-template-columns: 1fr; gap: 0; } }
+    .reg-card .login-field { margin-bottom: 14px; }
+    .reg-card label {
+      color: var(--th-muted) !important;
+      font-size: 12px;
+      font-weight: 700;
+      display: block;
+      margin-bottom: 6px;
+    }
+    .reg-card .login-input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 13px !important;
+      border-radius: 10px;
+      font-size: 13.5px;
+      background: var(--th-card2) !important;
+      border: 1px solid var(--th-border) !important;
+      color: var(--th-text) !important;
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .reg-card .login-input:focus {
+      border-color: var(--th-accent) !important;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+    .reg-card .login-input::placeholder { color: var(--th-muted); opacity: 0.65; }
+    .reg-card .btn-login {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 11px;
+      border: none;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #fff !important;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.3);
+      transition: opacity .15s, transform .1s;
+    }
+    .reg-card .btn-login:hover { opacity: 0.94; }
+    .reg-card .btn-login:active { transform: scale(0.99); }
+    .reg-card .btn-login:disabled { opacity: 0.6; cursor: not-allowed; }
+    .reg-opt {
+      margin: 4px 0 14px;
+      border: 1px dashed var(--th-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--th-card2);
+    }
+    .reg-opt summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--th-muted);
+      user-select: none;
+      list-style: none;
+    }
+    .reg-opt[open] summary { margin-bottom: 12px; color: var(--th-text); }
+    .reg-card .login-reset-link {
+      background: none;
+      border: none;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--th-muted) !important;
+    }
     .reg-card .login-reset-link:hover { color: var(--th-text) !important; }
-    .qr-stage { text-align: center; padding: 14px; background: var(--th-card2) !important; border: 1px solid var(--th-border) !important; border-radius: 14px; color: var(--th-text) !important; }
+    .qr-stage { text-align: center; padding: 16px; background: var(--th-card2) !important; border: 1px solid var(--th-border) !important; border-radius: 14px; color: var(--th-text) !important; }
     .qr-stage img { max-width: 240px; width: 100%; border-radius: 12px; background: #fff; padding: 8px; }
     .qr-amt { font-size: 24px; font-weight: 900; color: var(--th-accent) !important; margin: 8px 0 4px; }
   </style>
@@ -339,20 +425,23 @@ async function handleRegister(req, res) {
           <input type="password" class="login-input" name="password_confirm" required placeholder="••••••">
         </div>
       </div>
-      <div class="login-field">
-        <label>Email (opsional)</label>
-        <input type="email" class="login-input" name="email" placeholder="nama@domain.com">
-      </div>
-      <div class="reg-grid">
+      <details class="reg-opt">
+        <summary>⚙️ Pengaturan Opsional (Email &amp; Bot Telegram)</summary>
         <div class="login-field">
-          <label>Token Bot Telegram (opsional)</label>
-          <input class="login-input" name="tg_token" placeholder="123456:ABC...">
+          <label>Email</label>
+          <input type="email" class="login-input" name="email" placeholder="nama@domain.com">
         </div>
-        <div class="login-field">
-          <label>Chat ID Telegram (opsional)</label>
-          <input class="login-input" name="tg_chat_id" placeholder="Contoh: 123456789">
+        <div class="reg-grid">
+          <div class="login-field" style="margin-bottom:0;">
+            <label>Token Bot Telegram</label>
+            <input class="login-input" name="tg_token" placeholder="123456:ABC...">
+          </div>
+          <div class="login-field" style="margin-bottom:0;">
+            <label>Chat ID Telegram</label>
+            <input class="login-input" name="tg_chat_id" placeholder="123456789">
+          </div>
         </div>
-      </div>
+      </details>
       <button type="submit" id="regSubmit" class="btn-login" style="margin-top:8px;">☕ Lanjut Aktivasi QRIS</button>
     </form>
 

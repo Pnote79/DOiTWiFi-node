@@ -427,18 +427,31 @@ function delRouter(id) { if (confirm('Hapus router ini?')) postR({ ajax: 'delete
 function delAdmin(id) { if (confirm('Hapus akun admin ini?')) postR({ ajax: 'delete_admin', id: id }); }
 function editRouter(r) {
   r = r || { id: 0, name: '', slug: '', host: '', port: 8728, username: 'admin', hotspot_dns: '', mt_dns: '', queue_parent: '3.PPPOE-STATIC', wa_admin: '' };
+  const esc = v => String(v || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const inp = (id, label, val, ph, type='text') =>
+    `<div style="text-align:left;">` +
+      `<label style="display:block;font-size:11.5px;font-weight:700;color:var(--th-muted,#64748b);margin-bottom:4px;">${label}</label>` +
+      `<input id="${id}" type="${type}" value="${esc(val)}" placeholder="${esc(ph)}" ` +
+      `style="width:100%;box-sizing:border-box;padding:9px 11px;border-radius:9px;border:1px solid var(--th-border,#cbd5e1);background:var(--th-card2,#f8fafc);color:var(--th-text,#0f172a);font-size:13px;outline:none;">` +
+    `</div>`;
   Swal.fire({
-    title: r.id ? 'Edit Router' : 'Tambah Router Baru',
-    html: '<input id="r-name" class="swal2-input" placeholder="Nama Router" value="' + (r.name||'') + '">' +
-          '<input id="r-host" class="swal2-input" placeholder="Host / IP" value="' + (r.host||'') + '">' +
-          '<input id="r-port" type="number" class="swal2-input" placeholder="Port API" value="' + (r.port||8728) + '">' +
-          '<input id="r-user" class="swal2-input" placeholder="User API" value="' + (r.username||'') + '">' +
-          '<input id="r-pass" type="password" class="swal2-input" placeholder="Password API (kosongkan jika tetap)">' +
-          '<input id="r-dns" class="swal2-input" placeholder="Brand DNS (mis. DOiT@WiFi)" value="' + (r.hotspot_dns||'') + '">' +
-          '<input id="r-mtdns" class="swal2-input" placeholder="DNS Login (mt_dns)" value="' + (r.mt_dns||'') + '">' +
-          '<input id="r-qp" class="swal2-input" placeholder="Queue Parent" value="' + (r.queue_parent||'') + '">' +
-          '<input id="r-wa" class="swal2-input" placeholder="WA Admin (628xxx)" value="' + (r.wa_admin||'') + '">',
+    title: r.id ? '✏️ Edit Router' : '➕ Tambah Router Baru',
+    width: 560,
+    html:
+      `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-top:6px;">` +
+        `<div style="grid-column:1/-1;">${inp('r-name', 'Nama Router', r.name, 'Contoh: Router Pusat')}</div>` +
+        inp('r-host', 'Host / IP MikroTik', r.host, '192.168.88.1') +
+        inp('r-port', 'Port API', r.port || 8728, '8728', 'number') +
+        inp('r-user', 'Username API', r.username, 'admin') +
+        inp('r-pass', 'Password API', '', r.id ? '(kosongkan jika tetap)' : 'Password API', 'password') +
+        inp('r-dns', 'Brand DNS (pakai @ utk 2 warna)', r.hotspot_dns, 'DOiT@WiFi') +
+        inp('r-mtdns', 'DNS Login Hotspot', r.mt_dns, 'hotspot.local') +
+        inp('r-qp', 'Queue Parent', r.queue_parent, '3.PPPOE-STATIC') +
+        inp('r-wa', 'WhatsApp Admin', r.wa_admin, '628xxxxxxxxxx') +
+      `</div>`,
     showCancelButton: true,
+    confirmButtonText: '💾 Simpan Router',
+    cancelButtonText: 'Batal',
     preConfirm: () => ({
       ajax: 'save_router', id: r.id,
       name: document.getElementById('r-name').value, host: document.getElementById('r-host').value,
