@@ -269,6 +269,7 @@ async function handleRegister(req, res) {
   const brand = splitDnsBrand(router.hotspot_dns || router.name || 'DOiT@WiFi');
   const loginFavicon = store.getSetting('media_favicon', '');
   const loginLogo = store.getSetting('media_logo', '');
+  const loginBg = store.getSetting('media_login_bg', '');
 
   res.html(`<!DOCTYPE html>
 <html lang="id">
@@ -281,15 +282,19 @@ async function handleRegister(req, res) {
   <link rel="stylesheet" href="/assets/backend/css/panel.css">
   <script src="/assets/backend/js/theme.js"></script>
   <style>
-    body.login-page { background: var(--th-bg) !important; color: var(--th-text); padding: 24px 14px; }
-    .reg-card { width: 100%; max-width: 500px; background: var(--th-card); border: 1px solid var(--th-border); border-radius: 18px; padding: 24px; box-shadow: var(--th-shadow); }
+    body.login-page { background: var(--th-bg) !important; color: var(--th-text) !important; padding: 24px 14px; }
+    ${loginBg ? `body.login-page { background: linear-gradient(rgba(15,23,42,.68), rgba(15,23,42,.78)), url('${e(loginBg)}') center/cover no-repeat fixed !important; }` : ''}
+    .reg-card { width: 100%; max-width: 500px; background: var(--th-card) !important; border: 1px solid var(--th-border) !important; color: var(--th-text) !important; border-radius: 18px; padding: 24px; box-shadow: var(--th-shadow) !important; }
     .reg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     @media (max-width: 540px) { .reg-grid { grid-template-columns: 1fr; } }
     .reg-card .login-input { background: var(--th-card2) !important; border-color: var(--th-border) !important; color: var(--th-text) !important; padding-left: 12px !important; }
-    .reg-card label { color: var(--th-muted); font-size: 12px; font-weight: 700; display: block; margin-bottom: 4px; }
-    .qr-stage { text-align: center; padding: 14px; background: var(--th-card2); border: 1px solid var(--th-border); border-radius: 14px; }
+    .reg-card .login-input::placeholder { color: var(--th-muted); opacity: 0.7; }
+    .reg-card label, .reg-card .login-brand p { color: var(--th-muted) !important; font-size: 12px; font-weight: 700; display: block; margin-bottom: 4px; }
+    .reg-card .login-reset-link { color: var(--th-muted) !important; }
+    .reg-card .login-reset-link:hover { color: var(--th-text) !important; }
+    .qr-stage { text-align: center; padding: 14px; background: var(--th-card2) !important; border: 1px solid var(--th-border) !important; border-radius: 14px; color: var(--th-text) !important; }
     .qr-stage img { max-width: 240px; width: 100%; border-radius: 12px; background: #fff; padding: 8px; }
-    .qr-amt { font-size: 24px; font-weight: 900; color: var(--th-accent); margin: 8px 0 4px; }
+    .qr-amt { font-size: 24px; font-weight: 900; color: var(--th-accent) !important; margin: 8px 0 4px; }
   </style>
 </head>
 <body class="login-page">
