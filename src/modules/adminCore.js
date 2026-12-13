@@ -384,180 +384,303 @@ function renderAdminSettings(req, res) {
   const router = store.resolveActiveRouter(req);
   const s = store.getAllSettings();
   const tg = loadTelegramConfig(router);
-  const webhookUrl = `${req.origin}/simple/bot/webhook`;
-  const payhookUrl = `${req.origin}/shop/webhook.php`;
-  const tagihanUrl = `${req.origin}/Tagihan/index.php${router.slug ? `?r=${encodeURIComponent(router.slug)}` : ''}`;
+  const isSuperAdmin = Number(req.session?.is_superadmin || 0) === 1;
+  const username = String(req.session?.username || 'admin');
+  const deviceId = Number(router.id || 0);
+  const slugUse = String(router.slug || '').trim() || `router-${Math.max(1, deviceId)}`;
+  const qsSlug = `?r=${encodeURIComponent(slugUse)}`;
+  const rootOrigin = String(req.origin || '').replace(/\/+$/, '');
+  const portalUrl = `${rootOrigin}/Tagihan/index.php${qsSlug}`;
+  const loginUrl = `${rootOrigin}/hotspot/login.php${qsSlug}`;
+  const loginDl = `${loginUrl}&dl=1`;
+  const bundleDl = `${rootOrigin}/hotspot/bundle.php${qsSlug}`;
+  const errorUrl = `${rootOrigin}/error.php${qsSlug}`;
+  const errorDl = `${errorUrl}&dl=1`;
+  const webhookUrl = String(s.telegram_webhook_url || `${rootOrigin}/simple/bot/webhook`);
+  const acsValue = String(router.acs_url || s.acs_url || '');
+  const brandTitle = String(router.hotspot_dns || router.name || 'DOiTWiFi').replace(/@/g, '');
+
+  const uRow = store.app().prepare("SELECT username, phone, email FROM users WHERE username = ? AND role = 'admin' LIMIT 1").get(username) || {};
+  const waAdminVal = String(router.wa_admin || uRow.phone || '');
+  const emailVal = String(router.admin_email || uRow.email || '');
+  const isWelcome = Boolean(req.query.welcome);
 
   const content = `
-<header class="pro-topbar">
-  <div><h2>⚙️ Pengaturan Umum</h2><div class="pro-sub">Konfigurasi MikroTik RouterOS API, Telegram Bot, Webhook &amp; Akun Admin</div></div>
-  <div class="pro-actions">
-    <span class="badge px-3 py-2" style="background:var(--th-card2);color:var(--th-text);border:1px solid var(--th-border);"><span id="conn-dot" class="conn-dot"></span> <span id="conn-text">Siap</span></span>
-    <span id="clock" class="badge px-3 py-2" style="background:var(--th-card2);color:var(--th-text);border:1px solid var(--th-border);">--:--:-- WIB</span>
-  </div>
-</header>
-<div class="pro-wrap">
+<div class="main">
+  <header class="topbar">
+    <div class="topbar-left">
+      <h2>⚙️ Pengaturan · ${e(brandTitle)}</h2>
+    </div>
+    <div class="right">
+      <span class="status-pill" id="conn-status">
+        <span class="status-dot" id="conn-dot"></span>
+        <span id="conn-text">Menghubungkan...</span>
+      </span>
+      <span class="status-pill">🕒 <span id="clock">--:--:--</span></span>
+      <span class="status-pill">👤 ${e(username)}</span>
+      <div data-theme-mount></div>
+    </div>
+  </header>
 
-  <div class="row">
-    <div class="col-lg-6 mb-3">
-      <div class="card shadow-sm h-100">
-        <div class="card-header d-flex justify-content-between align-items-center">
-          <strong>🛰️ Koneksi MikroTik RouterOS API</strong>
-          <span id="ipScopeBadge" class="badge badge-info">API</span>
-        </div>
-        <div class="card-body">
-          <form id="formMikrotik" data-id="${Number(router.id || 0)}">
-            <input type="hidden" name="id" value="${Number(router.id || 0)}">
-            <div class="form-row">
-              <div class="form-group col-md-8">
-                <label class="small">IP / Host MikroTik</label>
-                <input type="text" class="form-control form-control-sm" id="ipmik" name="host" value="${e(router.host || '')}" placeholder="192.168.45.252">
+  <div class="content">
+    ${
+      isWelcome
+        ? `<div class="alert alert-success shadow-sm mb-0" style="border-radius:12px;border-left:4px solid #16a34a;">
+             <div class="font-weight-bold mb-1">🎉 Pendaftaran Berhasil — Selamat Datang, ${e(brandTitle)}!</div>
+             <div style="font-size:13px;">
+               Akun &amp; router Anda sudah aktif. Lengkapi <b>IP MikroTik (Lokal / Publik / VPN)</b> &amp; User/Password API di bawah lalu klik <b>Simpan Konfigurasi</b>.
+             </div>
+           </div>`
+        : ''
+    }
+
+    <section class="grid-settings">
+      <div>
+        <div class="panel mb-3">
+          <div class="panel-head"><span>🛰️ Konfigurasi MikroTik</span></div>
+          <div class="panel-body">
+            <form id="formMikrotik" data-id="${deviceId}">
+              <input type="hidden" name="id" value="${deviceId}">
+
+              <div class="form-group">
+                <label class="d-flex align-items-center justify-content-between">
+                  <span><i class="fas fa-network-wired"></i> IP Address / Host (Lokal / Publik / VPN)</span>
+                  <span id="ipScopeBadge" class="badge badge-secondary" style="font-size:10.5px;">-</span>
+                </label>
+                <input type="text" id="ipmik" name="host" class="form-control"
+                       value="${e(router.host || '')}" placeholder="192.168.88.1 / 103.x.x.x / vpn.domain.com">
+                <small class="muted">Bisa pakai <b>IP Lokal</b>, <b>IP Publik</b>, maupun <b>Domain/VPN DDNS</b>.</small>
               </div>
-              <div class="form-group col-md-4">
-                <label class="small">Port API</label>
-                <input type="number" class="form-control form-control-sm" name="port" value="${Number(router.port || 8728)}">
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group col-md-6">
-                <label class="small">Username API</label>
-                <input type="text" class="form-control form-control-sm" name="username" value="${e(router.username || '')}">
-              </div>
-              <div class="form-group col-md-6">
-                <label class="small">Password API (kosongkan jika tetap)</label>
-                <div class="input-group input-group-sm">
-                  <input type="password" class="form-control" id="passmik" name="password" placeholder="••••••••">
-                  <div class="input-group-append"><button type="button" class="btn btn-outline-secondary" onclick="togglePass()">👁️</button></div>
+
+              <div class="row">
+                <div class="col-md-6">
+                  <div class="form-group">
+                    <label><i class="fas fa-plug"></i> Port API</label>
+                    <input type="number" name="port" class="form-control"
+                           value="${Number(router.port || 8728)}" placeholder="8728">
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <div class="form-group">
+                    <label><i class="fas fa-user"></i> API Username</label>
+                    <input type="text" name="username" class="form-control"
+                           value="${e(router.username || '')}" placeholder="admin">
+                  </div>
                 </div>
               </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group col-md-6">
-                <label class="small">Brand / Hotspot DNS (mis. DOiT@WiFi)</label>
-                <input type="text" class="form-control form-control-sm" name="hotspot_dns" value="${e(router.hotspot_dns || '')}">
-              </div>
-              <div class="form-group col-md-6">
-                <label class="small">DNS Login Hotspot (mt_dns)</label>
-                <input type="text" class="form-control form-control-sm" name="mt_dns" value="${e(router.mt_dns || '')}" placeholder="hotspot.local">
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group col-md-6">
-                <label class="small">Parent Simple Queue</label>
-                <input type="text" class="form-control form-control-sm" name="queue_parent" value="${e(router.queue_parent || '3.PPPOE-STATIC')}">
-              </div>
-              <div class="form-group col-md-6">
-                <label class="small">Default Hotspot Profile</label>
-                <input type="text" class="form-control form-control-sm" name="hotspot_profile" value="${e(router.hotspot_profile || '')}">
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="form-group col-md-6">
-                <label class="small">WA Admin (628xxx)</label>
-                <input type="text" class="form-control form-control-sm" name="wa_admin" value="${e(router.wa_admin || '')}">
-              </div>
-              <div class="form-group col-md-6">
-                <label class="small">ACS URL (GenieACS)</label>
-                <input type="text" class="form-control form-control-sm" name="acs_url" value="${e(router.acs_url || '')}" placeholder="http://192.168.x.x:3000">
-              </div>
-            </div>
-            <div class="d-flex flex-wrap" style="gap:6px;">
-              <button type="submit" class="btn btn-primary btn-sm">💾 Simpan MikroTik</button>
-              <button type="button" id="pingBtn" class="btn btn-outline-info btn-sm">📶 Ping</button>
-              <button type="button" id="testKirimBtn" class="btn btn-outline-success btn-sm">🧪 Test API</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </div>
 
-    <div class="col-lg-6 mb-3">
-      <div class="card shadow-sm mb-3">
-        <div class="card-header d-flex justify-content-between align-items-center">
-          <strong>✈️ Notifikasi &amp; Bot Telegram Pro</strong>
-          <span id="botModeBadge" class="badge ${s.telegram_bot_mode === 'polling' ? 'badge-success' : 'badge-primary'}">${e(s.telegram_bot_mode === 'polling' ? '🟢 Long-Polling' : '🌐 Webhook')}</span>
+              <div class="form-group">
+                <label><i class="fas fa-lock"></i> API Password</label>
+                <div class="input-group">
+                  <input type="password" id="passmik" name="password" class="form-control"
+                         value="" placeholder="Kosongkan jika tidak diubah" autocomplete="off">
+                  <div class="input-group-append">
+                    <button type="button" class="input-group-text" onclick="togglePass()"><i class="fas fa-eye"></i></button>
+                  </div>
+                </div>
+              </div>
+
+              <hr>
+
+              <div class="row">
+                <div class="col-6">
+                  <div class="form-group">
+                    <label><i class="fas fa-globe"></i> Brand / DNS Hotspot</label>
+                    <input type="text" name="hotspot_dns" class="form-control"
+                           value="${e(router.hotspot_dns || '')}" placeholder="DOiT@WiFi">
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="form-group">
+                    <label><i class="fas fa-microchip"></i> MT DNS</label>
+                    <input type="text" name="mt_dns" class="form-control"
+                           value="${e(router.mt_dns || '')}" placeholder="hotspot.local">
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label><i class="fas fa-link"></i> GenieACS URL</label>
+                <input type="text" name="acs_url" class="form-control"
+                       value="${e(acsValue)}" placeholder="http://10.10.10.1:7547">
+              </div>
+
+              <button type="submit" class="btn btn-green btn-block">
+                <i class="fas fa-save"></i> Simpan Konfigurasi
+              </button>
+            </form>
+
+            <div class="row no-gutters mt-2">
+              <div class="col-6 pr-1">
+                <button type="button" id="pingBtn" class="btn btn-blue btn-sm btn-block">
+                  <i class="fas fa-broadcast-tower"></i> Uji Ping
+                </button>
+              </div>
+              <div class="col-6 pl-1">
+                <button type="button" id="testKirimBtn" class="btn btn-yellow btn-sm btn-block">
+                  <i class="fas fa-paper-plane"></i> Test API
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="card-body">
-          <form id="formTelegram">
-            <div class="form-group mb-2">
-              <label class="small font-weight-bold">Bot Token (@BotFather)</label>
-              <input type="text" class="form-control form-control-sm" id="teletoken" name="teletoken" placeholder="123456:ABC-DEF..." value="${e(tg.token)}">
-            </div>
-            <div class="form-row">
-              <div class="form-group col-md-5 mb-2">
-                <label class="small font-weight-bold">Admin Chat ID</label>
-                <input type="text" class="form-control form-control-sm" id="telechatid" name="chat_id" placeholder="123456789 / -100..." value="${e(tg.chatId)}">
-              </div>
-              <div class="form-group col-md-4 mb-2">
-                <label class="small font-weight-bold">API Base URL</label>
-                <input type="text" class="form-control form-control-sm" id="teleapiurl" name="telegram_api_url" value="${e(tg.apiUrl)}">
-              </div>
-              <div class="form-group col-md-3 mb-2">
-                <label class="small font-weight-bold" title="0 = tidak dihapus otomatis">Auto-Hapus (mnt)</label>
-                <input type="number" class="form-control form-control-sm" name="telegram_auto_clean_min" min="0" max="1440" value="${e(s.telegram_auto_clean_min ?? '15')}">
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>🔗 Link Layanan Router (Tagihan, Hotspot &amp; Error)</span>
+            ${isSuperAdmin ? '<a href="/simple/admin/routers" class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;font-weight:700;">🌐 Kelola Multi-Router</a>' : ''}
+          </div>
+          <div class="panel-body">
+            <div class="rt-link-row">
+              <code title="${e(portalUrl)}">🧾 ${e(portalUrl)}</code>
+              <div class="rt-link-acts">
+                <button type="button" class="btn btn-xs btn-blue py-0 px-2" style="font-size:11px;" onclick="copyLinkText(${JSON.stringify(portalUrl).replace(/"/g, '&quot;')},'Link Tagihan disalin!')">Salin</button>
+                <a class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;font-weight:700;" href="${e(portalUrl)}" target="_blank" rel="noopener">↗</a>
               </div>
             </div>
-            <div class="form-group mb-2">
-              <label class="small font-weight-bold">Webhook HTTPS URL <span class="text-muted font-weight-normal">(khusus domain HTTPS publik)</span></label>
-              <input type="text" class="form-control form-control-sm" id="botWebhookUrl" name="webhook_url" value="${e(webhookUrl)}">
+            <div class="rt-link-row">
+              <code title="${e(loginUrl)}">📶 ${e(loginUrl)}</code>
+              <div class="rt-link-acts">
+                <button type="button" class="btn btn-xs btn-green py-0 px-2" style="font-size:11px;" onclick="copyLinkText(${JSON.stringify(loginUrl).replace(/"/g, '&quot;')},'Link Hotspot disalin!')">Salin</button>
+                <a class="btn btn-xs btn-outline-success py-0 px-2" style="font-size:11px;font-weight:700;" href="${e(loginDl)}">⬇️ login.html</a>
+                <a class="btn btn-xs btn-outline-primary py-0 px-2" style="font-size:11px;font-weight:700;" href="${e(bundleDl)}">📦 ZIP</a>
+              </div>
             </div>
-            <div class="d-flex flex-wrap mb-2" style="gap:6px;">
-              <button type="submit" class="btn btn-success btn-sm">💾 Simpan</button>
-              <button type="button" class="btn btn-outline-success btn-sm" onclick="testTelegram()">📨 Test</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick="sendBotMenu()">🚀 Kirim Menu Bot</button>
-              <button type="button" class="btn btn-outline-info btn-sm" onclick="setBotWebhook()">🌐 Webhook</button>
-              <button type="button" class="btn btn-warning btn-sm font-weight-bold" onclick="disableBotWebhook()">🔄 Aktifkan Polling</button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" onclick="checkBotStatus()">📡 Status</button>
+            <div class="rt-link-row">
+              <code title="${e(errorUrl)}">🛡️ ${e(errorUrl)}</code>
+              <div class="rt-link-acts">
+                <button type="button" class="btn btn-xs btn-yellow py-0 px-2" style="font-size:11px;" onclick="copyLinkText(${JSON.stringify(errorUrl).replace(/"/g, '&quot;')},'Link Error Proxy disalin!')">Salin</button>
+                <a class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size:11px;font-weight:700;" href="${e(errorDl)}">⬇️ error.html</a>
+              </div>
             </div>
-          </form>
-          <div class="p-2 mt-2 rounded small" style="background:var(--th-card2);border:1px solid var(--th-border);line-height:1.55;">
-            <div class="font-weight-bold mb-1">🤖 Menu Interaktif Bot Telegram Aktif (<code>/start</code> atau <code>/menu</code>):</div>
-            <div>• <b>Seller:</b> 🎟 Beli Voucher (potong saldo) · 💰 Request Saldo · 🧾 Bayar Tagihan (potong saldo) · 📊 Riwayat</div>
-            <div>• <b>Admin:</b> ✅ ACC / ❌ Tolak Deposit (2 arah dgn Dashboard) · 🌐 PPPoE/Static/Isolir · 🔥 Hotspot · 📊 Resource · 📡 ACS · 🛰 Starlink · 🏠 Voucher Member</div>
-            <div class="text-muted mt-1">💡 <i>Akses lewat IP lokal (<code>192.168.x.x:8000</code>)? Klik <b>🔄 Aktifkan Polling</b> agar tombol ACC &amp; menu bot langsung merespons tanpa domain HTTPS.</i></div>
           </div>
         </div>
       </div>
 
-      <div class="card shadow-sm mb-3">
-        <div class="card-header"><strong>🔐 Ubah Akun Admin</strong></div>
-        <div class="card-body">
-          <form id="formAdmin" class="form-row align-items-end">
-            <div class="form-group col-md-5 mb-2">
-              <label class="small">Username</label>
-              <input type="text" class="form-control form-control-sm" name="adminuser" value="${e(req.session.username || 'admin')}">
-            </div>
-            <div class="form-group col-md-5 mb-2">
-              <label class="small">Password Baru</label>
-              <input type="password" class="form-control form-control-sm" name="adminpass" placeholder="Min. 4 karakter">
-            </div>
-            <div class="form-group col-md-2 mb-2">
-              <button type="submit" class="btn btn-warning btn-sm btn-block">Simpan</button>
-            </div>
-          </form>
-        </div>
-      </div>
+      <div>
+        <div class="panel mb-3">
+          <div class="panel-head"><span>🛡️ Akun &amp; Kontak Admin</span></div>
+          <div class="panel-body">
+            <form id="formAdmin" method="post">
+              <div class="row">
+                <div class="col-md-6">
+                  <div class="form-group">
+                    <label>Username</label>
+                    <input type="text" name="adminname" class="form-control" value="${e(uRow.username || username)}">
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <div class="form-group">
+                    <label>Password Baru</label>
+                    <input type="password" name="adminpass" class="form-control" placeholder="Kosongkan jika tetap" autocomplete="new-password">
+                  </div>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-yellow btn-sm btn-block">
+                <i class="fas fa-user-edit"></i> Update Login Admin
+              </button>
+            </form>
 
-      <div class="card shadow-sm">
-        <div class="card-header"><strong>🔗 Link Layanan Router (Tagihan, Hotspot &amp; Error)</strong></div>
-        <div class="card-body small">
-          <div class="mb-2">🧾 Portal Tagihan: <code>${e(tagihanUrl)}</code> <button class="btn btn-xs btn-outline-primary py-0 px-1" onclick="copyLinkText(${JSON.stringify(tagihanUrl)},'URL disalin!')">Salin</button> <a class="btn btn-xs btn-outline-secondary py-0 px-1" href="${e(tagihanUrl)}" target="_blank">↗</a></div>
-          <div class="mb-2">📶 Hotspot login.html: <code>${e(`${req.origin}/hotspot/login.php${router.slug ? '?r=' + encodeURIComponent(router.slug) : ''}`)}</code> <a class="btn btn-xs btn-success py-0 px-2" href="/hotspot/login.php${router.slug ? '?r=' + encodeURIComponent(router.slug) + '&dl=1' : '?dl=1'}">⬇️ login.html</a> <a class="btn btn-xs btn-primary py-0 px-2" href="/hotspot/download.zip${router.slug ? '?r=' + encodeURIComponent(router.slug) : ''}">📦 hotspot.zip</a> <a class="btn btn-xs btn-outline-success py-0 px-1" href="/hotspot/login.php${router.slug ? '?r=' + encodeURIComponent(router.slug) : ''}" target="_blank">👁️</a></div>
-          <div class="mb-2">🛡️ Web Proxy error.html: <code>${e(`${req.origin}/error.php${router.slug ? '?r=' + encodeURIComponent(router.slug) : ''}`)}</code> <a class="btn btn-xs btn-warning py-0 px-2" href="/error.php${router.slug ? '?r=' + encodeURIComponent(router.slug) + '&dl=1' : '?dl=1'}">⬇️ error.html</a> <a class="btn btn-xs btn-outline-dark py-0 px-1" href="/error.php${router.slug ? '?r=' + encodeURIComponent(router.slug) : ''}" target="_blank">👁️</a></div>
-          <div class="mb-2">💳 PayHook Webhook: <code>${e(payhookUrl)}</code> <button class="btn btn-xs btn-outline-secondary py-0 px-1" onclick="copyLinkText(${JSON.stringify(payhookUrl)},'URL disalin!')">Salin</button></div>
-          <div>🤖 Telegram Webhook Secret: <code>${e(ensureWebhookSecret().slice(0, 12))}...</code></div>
+            <hr class="my-3">
+
+            <form id="formNotifChannel" method="post">
+              <div class="row">
+                <div class="col-md-6">
+                  <div class="form-group">
+                    <label>No. WhatsApp Admin</label>
+                    <input type="text" id="notifWa" name="wa_admin" class="form-control" placeholder="0812xxxxxxxx" value="${e(waAdminVal)}">
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <div class="form-group">
+                    <label>Email Notifikasi</label>
+                    <input type="email" id="notifEmail" name="admin_email" class="form-control" placeholder="nama@email.com" value="${e(emailVal)}">
+                  </div>
+                </div>
+              </div>
+              <div class="row no-gutters">
+                <div class="col-6 pr-1">
+                  <button type="submit" class="btn btn-green btn-sm btn-block"><i class="fas fa-save"></i> Simpan Kontak</button>
+                </div>
+                <div class="col-6 pl-1">
+                  <button type="button" onclick="testEmailNotif()" class="btn btn-blue btn-sm btn-block">📧 Test Email</button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <span>✈️ Notifikasi &amp; Bot Telegram</span>
+            <span class="badge badge-info" id="botModeBadge">${s.telegram_bot_mode === 'polling' ? 'Long-Polling' : 'Webhook'}</span>
+          </div>
+          <div class="panel-body">
+            <form id="formTelegram" method="post">
+              <div class="form-group">
+                <label>Bot Token</label>
+                <input type="text" id="teletoken" name="teletoken" class="form-control" placeholder="123456:ABC-DEF..." value="${e(tg.token)}">
+              </div>
+              <div class="form-group">
+                <label>Chat ID</label>
+                <input type="text" id="telechatid" name="chat_id" class="form-control" placeholder="123456789 / -100..." value="${e(tg.chatId)}">
+              </div>
+              <div class="row">
+                <div class="col-md-8">
+                  <div class="form-group">
+                    <label>API Base URL (opsional)</label>
+                    <input type="text" id="teleapiurl" name="telegram_api_url" class="form-control" placeholder="https://api.telegram.org" value="${e(tg.apiUrl || 'https://api.telegram.org')}">
+                  </div>
+                </div>
+                <div class="col-md-4">
+                  <div class="form-group">
+                    <label title="0 = tidak dihapus otomatis">Auto-Hapus (mnt)</label>
+                    <input type="number" name="telegram_auto_clean_min" class="form-control" min="0" max="1440" value="${e(s.telegram_auto_clean_min ?? '15')}">
+                  </div>
+                </div>
+              </div>
+              <div class="row no-gutters">
+                <div class="col-4 pr-1">
+                  <button type="submit" class="btn btn-green btn-sm btn-block"><i class="fas fa-save"></i> Simpan</button>
+                </div>
+                <div class="col-4 px-1">
+                  <button type="button" onclick="testTelegram()" class="btn btn-yellow btn-sm btn-block"><i class="fas fa-paper-plane"></i> Test</button>
+                </div>
+                <div class="col-4 pl-1">
+                  <button type="button" onclick="sendBotMenu()" class="btn btn-blue btn-sm btn-block">🚀 Menu</button>
+                </div>
+              </div>
+            </form>
+
+            <hr class="my-3">
+            <div class="form-group mb-2">
+              <label><i class="fas fa-robot"></i> Webhook HTTPS</label>
+              <input type="text" id="botWebhookUrl" class="form-control" value="${e(webhookUrl)}">
+            </div>
+            <div class="row no-gutters">
+              <div class="col-4 pr-1"><button type="button" onclick="setBotWebhook()" class="btn btn-blue btn-sm btn-block">🌐 Webhook</button></div>
+              <div class="col-4 px-1"><button type="button" onclick="disableBotWebhook()" class="btn btn-yellow btn-sm btn-block">🔄 Polling</button></div>
+              <div class="col-4 pl-1"><button type="button" onclick="checkBotStatus()" class="btn btn-green btn-sm btn-block">📡 Status</button></div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
+  </div>
+
+  <div class="footer-bar">
+    <button type="button" onclick="goHome()" class="btn btn-red btn-block py-2">
+      <i class="fas fa-rocket"></i> Masuk ke Dashboard
+    </button>
   </div>
 </div>`;
 
   const extraScripts = `
-<script>window.ADMIN_SETTINGS_CFG = { apiMt: '/simple/rpc/mikrotik' };</script>
+<script>window.ADMIN_SETTINGS_CFG = { apiMt: '/simple/rpc/mikrotik', apiUrl: '/simple/rpc', homeUrl: '/simple/admin' };</script>
 <script src="/assets/backend/js/admin-settings.js"></script>`;
 
   res.html(renderLayout(req, {
-    pageTitle: 'Pengaturan Umum',
+    pageTitle: `${brandTitle} — Pengaturan`,
     pageCss: ['css/admin-settings.css'],
     content,
     extraScripts,

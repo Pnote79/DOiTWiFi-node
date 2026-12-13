@@ -603,6 +603,34 @@ function buildHotspotZipBuffer(meta) {
   }
   const entries = {};
   collectHotspotFiles(HOTSPOT_PUBLIC_DIR, '', entries, meta);
+  const hostOnly = String(meta.origin || '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '') || 'localhost';
+  const safeSlug = String(meta.slug || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'hotspot';
+  entries['hotspot/CARA-UPLOAD.txt'] = Buffer.from(
+    [
+      '============================================================',
+      `PAKET HOTSPOT MIKROTIK — ${meta.brandPlain}`,
+      '============================================================',
+      `Router / Slug : ${meta.brandPlain} (${safeSlug})`,
+      `MT DNS        : ${meta.mtDns}`,
+      `API QRIS      : ${meta.apiBase}`,
+      `Portal Tagihan: ${meta.portalUrl}`,
+      `WhatsApp Admin: ${meta.waDisplay}`,
+      '',
+      '1. UPLOAD KE MIKROTIK:',
+      '   - Ekstrak isi ZIP ini lalu unggah folder hotspot/ ke MikroTik (WinBox -> Files).',
+      '   - Pastikan IP -> Hotspot -> Server Profiles -> HTML Directory mengarah ke folder hotspot.',
+      '',
+      '2. WAJIB ATUR WALLED GARDEN (agar beli voucher QRIS jalan sebelum login):',
+      '   Jalankan di Terminal MikroTik:',
+      `   /ip hotspot walled-garden add dst-host="${hostOnly}" action=allow comment="DOiTWiFi Billing"`,
+      '   /ip hotspot walled-garden add dst-host="api.qrserver.com" action=allow comment="DOiTWiFi QRIS"',
+      '============================================================',
+    ].join('\r\n'),
+    'utf8'
+  );
   return buildZipBuffer(entries);
 }
 
@@ -619,6 +647,7 @@ function handleHotspotZipDownload(req, res) {
 function registerHotspotConnectorRoutes(router) {
   router.all('/hotspot/login.php', handleHotspotLoginConnector);
   router.all('/hotspot/connect/login.html', handleHotspotLoginConnector);
+  router.all('/hotspot/bundle.php', handleHotspotZipDownload);
   router.all('/hotspot/download.zip', handleHotspotZipDownload);
   router.all('/hotspot/hotspot.zip', handleHotspotZipDownload);
   router.all('/error.php', handleErrorConnector);

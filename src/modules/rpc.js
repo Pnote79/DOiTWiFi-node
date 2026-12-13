@@ -351,9 +351,9 @@ async function handleMikrotikRpc(req, res) {
     const hotspotDns = String(req.body.hotspot_dns || req.body.dns || '').trim();
     const mtDns = String(req.body.mt_dns || '').trim();
     const acsUrl = String(req.body.acs_url || '').trim();
-    const queueParent = String(req.body.queue_parent || '3.PPPOE-STATIC').trim();
-    const hotspotProfile = String(req.body.hotspot_profile || '').trim();
-    const waAdmin = String(req.body.wa_admin || '').trim();
+    const queueParent = req.body.queue_parent !== undefined ? String(req.body.queue_parent).trim() : String(router.queue_parent || '3.PPPOE-STATIC');
+    const hotspotProfile = req.body.hotspot_profile !== undefined ? String(req.body.hotspot_profile).trim() : String(router.hotspot_profile || '');
+    const waAdmin = req.body.wa_admin !== undefined ? String(req.body.wa_admin).trim() : String(router.wa_admin || '');
     const name = String(req.body.name || router.name || hotspotDns || 'Router Utama').trim();
 
     if (host && !isValidHost(host)) {
@@ -495,8 +495,21 @@ async function handleMikrotikRpc(req, res) {
     });
   }
 
+  if (action === 'test_email') {
+    const email = String(req.body.admin_email || router.admin_email || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.json({ ok: false, status: 'error', msg: 'Alamat email tidak valid.' }, 400);
+    }
+    return res.json({
+      ok: true,
+      status: 'ok',
+      msg: `Alamat email ${email} tervalidasi & tersimpan. (Mode Node.js ringan menggunakan notifikasi utama Telegram/WA).`,
+      message: `Alamat email ${email} tervalidasi & tersimpan.`,
+    });
+  }
+
   if (action === 'update_admin') {
-    const newUsername = String(req.body.adminuser || req.body.username || '').trim();
+    const newUsername = String(req.body.adminname || req.body.adminuser || req.body.username || '').trim();
     const newPassword = String(req.body.adminpass || req.body.password || '');
     const uid = Number(req.session.user_id || 0);
     if (!uid) return res.json({ ok: false, msg: 'Sesi admin tidak valid.' }, 400);
