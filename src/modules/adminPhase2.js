@@ -362,7 +362,7 @@ function handleAdminRoutersFull(req, res) {
       (r) => `<tr>
       <td>${r.id}</td>
       <td><strong>${e(r.name)}</strong> ${Number(r.id) === activeId ? '<span class="badge badge-success">Aktif</span>' : ''}</td>
-      <td><code>${e(r.slug)}</code><br><small><a href="/Tagihan/index.php?r=${encodeURIComponent(r.slug)}" target="_blank">Portal ↗</a> · <a href="/hotspot/login.php?r=${encodeURIComponent(r.slug)}&dl=1">⬇️ login.html</a> · <a href="/error.php?r=${encodeURIComponent(r.slug)}&dl=1">⬇️ error.html</a></small></td>
+      <td><code>${e(r.slug)}</code><br><small><a href="/Tagihan/index.php?r=${encodeURIComponent(r.slug)}" target="_blank">Portal ↗</a> · <a href="/hotspot/login.php?r=${encodeURIComponent(r.slug)}&dl=1">⬇️ login.html</a> · <a href="/hotspot/download.zip?r=${encodeURIComponent(r.slug)}">📦 hotspot.zip</a> · <a href="/error.php?r=${encodeURIComponent(r.slug)}&dl=1">⬇️ error.html</a></small></td>
       <td><code>${e(r.host)}:${Number(r.port || 8728)}</code><br><small>${e(r.username)}</small></td>
       <td>${e(r.hotspot_dns || '-')}<br><small class="text-muted">${e(r.mt_dns || '-')}</small></td>
       <td class="text-nowrap">

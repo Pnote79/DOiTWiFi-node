@@ -1492,6 +1492,8 @@ module.exports = {
   sanitizeFolder,
   listDatabases,
   snapshotSqliteBinary,
+  buildZipBuffer,
+  readZipBuffer,
   createBackupArchive,
   listLocalArchives,
   pruneLocalArchives,

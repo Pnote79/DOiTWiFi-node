@@ -3,13 +3,19 @@
 /**
  * Dynamic MikroTik Connector Generators (Exact parity with PHP hotspot/login.php & error.php):
  *  - GET /hotspot/login.php?r=<slug>[&dl=1]  -> Preview or Download standalone MikroTik Hotspot login.html
+ *  - GET /hotspot/download.zip?r=<slug>      -> Download full MikroTik hotspot/ folder as ZIP (pre-configured for router slug)
  *  - GET /error.php?r=<slug>[&dl=1]          -> Preview or Download MikroTik Web Proxy error.html (<3 KB, 0 '$' chars)
  *
- * Also aliased at /hotspot/connect/login.html & /hotspot/connect/error.html for direct download.
+ * Also aliased at /hotspot/connect/login.html, /hotspot/connect/error.html & /hotspot/hotspot.zip for direct download.
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const store = require('../lib/db');
+const { buildZipBuffer } = require('../lib/backupEngine');
 const { e, splitDnsBrand, normalizeWa62 } = require('../lib/utils');
+
+const HOTSPOT_PUBLIC_DIR = path.resolve(__dirname, '..', '..', 'public', 'hotspot');
 
 function resolveConnectorRouter(req) {
   const slug = String(req.query.r || req.query.slug || '').trim();
@@ -550,11 +556,73 @@ function handleErrorConnector(req, res) {
   res.html(html);
 }
 
+function renderHotspotTemplateHtml(html, meta) {
+  const escAttr = (v) => String(v || '').replace(/\\/g, '\\\\').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const map = {
+    '{{BRAND_PLAIN}}': escAttr(meta.brandPlain),
+    '{{BRAND_A}}': escAttr(meta.b1),
+    '{{BRAND_B}}': escAttr(meta.b2),
+    '{{ROUTER_SLUG}}': escAttr(meta.slug),
+    '{{MT_DNS}}': escAttr(meta.mtDns),
+    '{{API_ENDPOINT}}': String(meta.apiBase || '').replace(/["<>\\]/g, ''),
+    '{{PORTAL_URL}}': String(meta.portalUrl || '').replace(/["<>\\]/g, ''),
+    '{{WA_DIGITS}}': String(meta.waDigits || '').replace(/[^0-9]/g, ''),
+    '{{WA_DISPLAY}}': escAttr(meta.waDisplay),
+  };
+  let out = String(html);
+  for (const [token, val] of Object.entries(map)) {
+    if (out.includes(token)) out = out.split(token).join(val);
+  }
+  return out;
+}
+
+function collectHotspotFiles(dir, relPrefix, entries, meta) {
+  const items = fs.readdirSync(dir, { withFileTypes: true });
+  items.sort((a, b) => a.name.localeCompare(b.name));
+  for (const item of items) {
+    if (item.name.startsWith('.')) continue;
+    const fullPath = path.join(dir, item.name);
+    const relPath = relPrefix ? `${relPrefix}/${item.name}` : item.name;
+    if (item.isDirectory()) {
+      collectHotspotFiles(fullPath, relPath, entries, meta);
+    } else if (item.isFile()) {
+      const zipEntryName = `hotspot/${relPath}`;
+      if (/\.html?$/i.test(item.name)) {
+        const raw = fs.readFileSync(fullPath, 'utf8');
+        entries[zipEntryName] = Buffer.from(renderHotspotTemplateHtml(raw, meta), 'utf8');
+      } else {
+        entries[zipEntryName] = fs.readFileSync(fullPath);
+      }
+    }
+  }
+}
+
+function buildHotspotZipBuffer(meta) {
+  if (!fs.existsSync(HOTSPOT_PUBLIC_DIR)) {
+    throw new Error('Folder template hotspot (public/hotspot) tidak ditemukan.');
+  }
+  const entries = {};
+  collectHotspotFiles(HOTSPOT_PUBLIC_DIR, '', entries, meta);
+  return buildZipBuffer(entries);
+}
+
+function handleHotspotZipDownload(req, res) {
+  const router = resolveConnectorRouter(req);
+  const meta = routerConnectorMeta(req, router);
+  const zipBuf = buildHotspotZipBuffer(meta);
+  const safeSlug = String(meta.slug || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  const filename = safeSlug ? `hotspot-${safeSlug}.zip` : 'hotspot.zip';
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  return res.download(zipBuf, filename, 'application/zip');
+}
+
 function registerHotspotConnectorRoutes(router) {
   router.all('/hotspot/login.php', handleHotspotLoginConnector);
   router.all('/hotspot/connect/login.html', handleHotspotLoginConnector);
+  router.all('/hotspot/download.zip', handleHotspotZipDownload);
+  router.all('/hotspot/hotspot.zip', handleHotspotZipDownload);
   router.all('/error.php', handleErrorConnector);
   router.all('/hotspot/connect/error.html', handleErrorConnector);
 }
 
-module.exports = { registerHotspotConnectorRoutes, buildLoginHtml, buildErrorHtml };
+module.exports = { registerHotspotConnectorRoutes, buildLoginHtml, buildErrorHtml, buildHotspotZipBuffer };
