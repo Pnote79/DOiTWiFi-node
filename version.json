@@ -1,6 +1,6 @@
 {
-  "version": "2.4.12",
+  "version": "2.4.13",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-27",
-  "changelog": "Tambah tombol Restart Server di halaman Update agar perubahan backend src/*.js (Pengeluaran, Nilai Unik Gateway, Step Topup Seller, WA Invoice) langsung aktif tanpa uptime lama"
+  "changelog": "Percepat updater GitHub (incremental Compare API + unduh paralel 8x) dan dukungan auto-restart setelah update backend"
 }

@@ -227,56 +227,105 @@ async function checkForUpdate(force = false) {
   };
 }
 
+async function downloadBlobsParallel(owner, repo, sha, paths, headers, concurrency = 8) {
+  let updatedCount = 0;
+  let skippedCount = 0;
+  let needsRestart = false;
+  const queue = [...paths];
+
+  async function worker() {
+    while (queue.length > 0) {
+      const rel = String(queue.shift() || '').replace(/^\/+/, '');
+      if (!rel || isProtectedPath(rel)) {
+        skippedCount++;
+        continue;
+      }
+      const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(sha)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+      try {
+        const r = await fetch(rawUrl, { headers, signal: AbortSignal.timeout(12000) });
+        if (!r.ok) continue;
+        const buf = Buffer.from(await r.arrayBuffer());
+        const dest = path.resolve(PROJECT_ROOT, rel);
+        if (!dest.startsWith(PROJECT_ROOT)) continue;
+
+        if (fs.existsSync(dest)) {
+          try {
+            const cur = fs.readFileSync(dest);
+            if (cur.equals(buf)) {
+              skippedCount++;
+              continue;
+            }
+          } catch {}
+        }
+
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, buf);
+        updatedCount++;
+        if (/^(src\/.+\.js|package\.json)$/i.test(rel)) {
+          needsRestart = true;
+        }
+      } catch {}
+    }
+  }
+
+  const workers = [];
+  for (let i = 0; i < Math.min(concurrency, queue.length); i++) {
+    workers.push(worker());
+  }
+  await Promise.all(workers);
+
+  return { updatedCount, skippedCount, needsRestart };
+}
+
 async function applyGitHubUpdate() {
   const cfg = loadGhConfig();
   const { owner, repo } = parseGitHubRepo(cfg.repoUrl);
-  const branch = cfg.branch || 'main';
   const headers = {
     'User-Agent': 'DOiTWiFi-Node-Updater/2.4',
     Accept: 'application/vnd.github+json',
   };
   if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
 
+  const startedAt = Date.now();
   const latest = await fetchLatestFromGitHub(cfg);
   if (!latest.sha) throw new Error('Tidak dapat mengambil commit terbaru dari GitHub. Cek koneksi internet atau URL repo.');
 
-  const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(latest.sha)}?recursive=1`;
-  const treeResp = await fetch(treeUrl, { headers, signal: AbortSignal.timeout(15000) });
-  if (!treeResp.ok) throw new Error(`Gagal membaca tree GitHub (HTTP ${treeResp.status}).`);
-  const treeData = await treeResp.json();
-  const blobs = (treeData.tree || []).filter((item) => item.type === 'blob' && item.path && !isProtectedPath(item.path));
+  let targetPaths = null;
+  let mode = 'full-parallel';
 
-  let updatedCount = 0;
-  let skippedCount = 0;
-
-  for (const item of blobs) {
-    const rel = String(item.path).replace(/^\/+/, '');
-    if (isProtectedPath(rel)) {
-      skippedCount++;
-      continue;
-    }
-    const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(latest.sha)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
-    const r = await fetch(rawUrl, { headers, signal: AbortSignal.timeout(12000) });
-    if (!r.ok) continue;
-    const buf = Buffer.from(await r.arrayBuffer());
-    const dest = path.resolve(PROJECT_ROOT, rel);
-    if (!dest.startsWith(PROJECT_ROOT)) continue;
-
-    // Skip writing if identical content
-    if (fs.existsSync(dest)) {
-      try {
-        const cur = fs.readFileSync(dest);
-        if (cur.equals(buf)) {
-          skippedCount++;
-          continue;
+  // Fast incremental path: Compare API (hanya unduh file yang berubah)
+  if (cfg.lastSha && cfg.lastSha !== latest.sha) {
+    try {
+      const cmpUrl = `https://api.github.com/repos/${owner}/${repo}/compare/${encodeURIComponent(cfg.lastSha)}...${encodeURIComponent(latest.sha)}`;
+      const cmpResp = await fetch(cmpUrl, { headers, signal: AbortSignal.timeout(12000) });
+      if (cmpResp.ok) {
+        const cmpData = await cmpResp.json();
+        const files = Array.isArray(cmpData.files) ? cmpData.files : [];
+        if (files.length > 0 && files.length < 300) {
+          targetPaths = files
+            .filter((f) => f.status !== 'removed' && f.filename && !isProtectedPath(f.filename))
+            .map((f) => String(f.filename).replace(/^\/+/, ''));
+          mode = 'incremental';
         }
-      } catch {}
-    }
-
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, buf);
-    updatedCount++;
+      }
+    } catch {}
   }
+
+  let skippedCount = 0;
+  if (targetPaths === null) {
+    const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(latest.sha)}?recursive=1`;
+    const treeResp = await fetch(treeUrl, { headers, signal: AbortSignal.timeout(15000) });
+    if (!treeResp.ok) throw new Error(`Gagal membaca tree GitHub (HTTP ${treeResp.status}).`);
+    const treeData = await treeResp.json();
+    targetPaths = (treeData.tree || [])
+      .filter((item) => item.type === 'blob' && item.path && !isProtectedPath(item.path))
+      .map((item) => String(item.path).replace(/^\/+/, ''));
+  }
+
+  const dl = await downloadBlobsParallel(owner, repo, latest.sha, targetPaths, headers, 8);
+  const updatedCount = dl.updatedCount;
+  skippedCount += dl.skippedCount;
+  const elapsedSec = ((Date.now() - startedAt) / 1000).toFixed(1);
 
   saveGhSettings({
     gh_node_last_sha: latest.sha,
@@ -291,11 +340,14 @@ async function applyGitHubUpdate() {
 
   return {
     ok: true,
+    mode,
+    elapsed_sec: Number(elapsedSec),
+    needs_restart: dl.needsRestart,
     updated_count: updatedCount,
     skipped_count: skippedCount,
     sha: latest.shortSha,
     version: readLocalVersion().tag,
-    message: `Update dari GitHub (${latest.shortSha}) selesai: ${updatedCount} file diperbarui, ${skippedCount} file tetap. Database storage/ tetap aman.`,
+    message: `Update ${mode === 'incremental' ? 'cepat' : 'penuh'} (${latest.shortSha}) selesai dalam ${elapsedSec} dtk: ${updatedCount} file diperbarui, ${skippedCount} dilewati. Database storage/ tetap aman.`,
   };
 }
 
@@ -345,7 +397,13 @@ async function handleAdminUpdate(req, res) {
     if (act === 'apply_update') {
       try {
         const result = await applyGitHubUpdate();
-        return res.json(result);
+        const autoRestart = Boolean(req.body.auto_restart) && Boolean(result.needs_restart);
+        result.auto_restarting = autoRestart;
+        res.json(result);
+        if (autoRestart) {
+          setTimeout(() => process.exit(0), 700);
+        }
+        return;
       } catch (err) {
         return res.json({ ok: false, message: err.message }, 500);
       }
