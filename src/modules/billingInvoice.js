@@ -202,9 +202,15 @@ function buildRowInvoiceMeta(row, req, invSettings) {
   const absUrl = `${req.origin}${viewUrl}`;
   const waDigits = normalizeWa62(row.phone || '');
   const brand = invSettings.inv_brand_name || splitDnsBrand(store.resolveActiveRouter(req).hotspot_dns || 'DOiT@WiFi').brandName;
+  const hostClean = String(row.host || row.target || '').split(',')[0].split('/')[0].trim();
+  const idLen = Math.max(0, parseInt(store.getSetting('billing_id_length', '3'), 10) || 3);
+  const ipLast = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostClean) ? hostClean.split('.').pop() : '';
+  const clientId = ipLast ? (idLen > 0 ? String(parseInt(ipLast, 10)).padStart(idLen, '0') : String(parseInt(ipLast, 10))) : '';
+  const cekLine = `\n\nCek Tagihan https://info.kwhotspot.online/Tagihan${clientId ? ` Dengan ID=${clientId}` : ''}`;
+  const idLine = clientId ? `ID: ${clientId}\n` : '';
   const waMsg = paid
-    ? `*${invSettings.inv_title_paid} - ${brand}*\nNo: ${docNo}\nPelanggan: ${row.name}\nNominal: *Rp ${formatNumber(row.amount)}*\nStatus: *LUNAS*\nJatuh Tempo Baru: ${row.date || '-'}\n\nLihat/Cetak Kwitansi:\n${absUrl}`
-    : `*${invSettings.inv_title_unpaid} - ${brand}*\nNo: ${docNo}\nPelanggan: ${row.name}\nTagihan: *Rp ${formatNumber(row.amount)}*\nJatuh Tempo: ${row.date || '-'}\nStatus: *BELUM BAYAR*\n\nLihat Invoice:\n${absUrl}`;
+    ? `*${invSettings.inv_title_paid} - ${brand}*\nNo: ${docNo}\nPelanggan: ${row.name}\n${idLine}Nominal: *Rp ${formatNumber(row.amount)}*\nStatus: *LUNAS*\nJatuh Tempo Baru: ${row.date || '-'}${cekLine}\n\nLihat/Cetak Kwitansi:\n${absUrl}`
+    : `*${invSettings.inv_title_unpaid} - ${brand}*\nNo: ${docNo}\nPelanggan: ${row.name}\n${idLine}Tagihan: *Rp ${formatNumber(row.amount)}*\nJatuh Tempo: ${row.date || '-'}\nStatus: *BELUM BAYAR*${cekLine}\n\nLihat Invoice:\n${absUrl}`;
   return { viewUrl, absUrl, waDigits, waMsg, docNo };
 }
 
@@ -464,6 +470,7 @@ async function handleAdminBillingPro(req, res) {
   <h1>📋 Tagihan &amp; Pelanggan Bulanan</h1>
   <div class="inc-nav-pills">
     <a href="/simple/admin/income" class="inc-pill">📊 Ringkasan Income</a>
+    <a href="/simple/admin/income?tab=pengeluaran" class="inc-pill">💸 Pengeluaran</a>
     <a href="/simple/admin/billing" class="inc-pill active">📋 Tagihan Bulanan</a>
     <a href="/simple/invoice?settings=1" class="inc-pill">🎨 Tema Invoice &amp; Voucher</a>
     <button type="button" class="inc-pill add-btn" onclick="openCustModal({mode:'add'})">➕ Tambah Pelanggan</button>
@@ -829,7 +836,12 @@ function handlePublicInvoicePro(req, res) {
   const statusSoft = paid ? theme.paid_soft : theme.unpaid_soft;
   const waDigits = normalizeWa62(payload.phone || '');
   const shareUrl = `${req.origin}${req.url}`;
-  const waShare = `https://wa.me/${waDigits}?text=${encodeURIComponent(`*${docTitle} - ${brandObj.brandName}*\nNo: ${payload.id || '-'}\nNama: ${payload.name || '-'}\nTotal: Rp ${formatNumber(payload.total || 0)}\nStatus: ${statusTag}\n\n${shareUrl}`)}`;
+  const hostClean = String(payload.host || '').split(',')[0].split('/')[0].trim();
+  const idLen = Math.max(0, parseInt(store.getSetting('billing_id_length', '3'), 10) || 3);
+  const ipLast = /^\d{1,3}(\.\d{1,3}){3}$/.test(hostClean) ? hostClean.split('.').pop() : '';
+  const clientId = ipLast ? (idLen > 0 ? String(parseInt(ipLast, 10)).padStart(idLen, '0') : String(parseInt(ipLast, 10))) : '';
+  const cekLine = `\n\nCek Tagihan https://info.kwhotspot.online/Tagihan${clientId ? ` Dengan ID=${clientId}` : ''}`;
+  const waShare = `https://wa.me/${waDigits}?text=${encodeURIComponent(`*${docTitle} - ${brandObj.brandName}*\nNo: ${payload.id || '-'}\nNama: ${payload.name || '-'}\n${clientId ? `ID: ${clientId}\n` : ''}Total: Rp ${formatNumber(payload.total || 0)}\nStatus: ${statusTag}${cekLine}\n\n${shareUrl}`)}`;
 
   res.html(`<!DOCTYPE html>
 <html lang="id">

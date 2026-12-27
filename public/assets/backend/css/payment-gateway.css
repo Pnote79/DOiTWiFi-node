@@ -239,6 +239,62 @@ textarea.py-ctrl {
 
 .gw-section[hidden] { display: none !important; }
 
+/* UNIQUE VALUE SETTINGS */
+.uniq-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 6px;
+}
+.uniq-grid.is-disabled {
+    opacity: .6;
+}
+.uniq-card {
+    padding: 14px 16px;
+    border-radius: 13px;
+    border: 1px solid var(--py-border);
+    background: var(--py-soft);
+    transition: opacity .15s, border-color .15s;
+}
+.uniq-card.is-off {
+    opacity: .72;
+}
+.uniq-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.uniq-title {
+    font-size: .9rem;
+    font-weight: 800;
+    color: var(--py-text);
+}
+.uniq-desc {
+    font-size: .75rem;
+    color: var(--py-muted);
+    margin-top: 2px;
+}
+.uniq-preview {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: .73rem;
+    font-weight: 700;
+    background: rgba(37, 99, 235, .12);
+    color: #2563eb;
+    white-space: nowrap;
+}
+body:not(.light) .uniq-preview {
+    color: #60a5fa;
+}
+.uniq-card.is-off .uniq-preview {
+    background: var(--py-card);
+    color: var(--py-muted);
+}
+
 .save-bar {
     display: flex;
     align-items: center;

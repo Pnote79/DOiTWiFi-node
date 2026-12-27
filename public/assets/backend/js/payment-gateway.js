@@ -114,4 +114,83 @@
     }
     qrisEl?.addEventListener('input', checkQris);
     checkQris();
+
+    // =========================================================================
+    // Pengaturan Nilai Unik (Live Preview & Preset)
+    // =========================================================================
+    const uniqEnabled = document.getElementById('pay_unique_enabled');
+    const uniqFloor   = document.getElementById('pay_unique_min_amount');
+    const uniqWrap    = document.getElementById('uniqueRulesWrap');
+    const uniqCards   = document.querySelectorAll('.uniq-card[data-unique-group]');
+
+    function formatRp(n) {
+        return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+    }
+
+    function updateUniquePreview() {
+        const masterOn = !uniqEnabled || uniqEnabled.checked;
+        const floor    = Math.max(100, parseInt(uniqFloor?.value || '1000', 10) || 1000);
+
+        if (uniqWrap) {
+            uniqWrap.classList.toggle('is-disabled', !masterOn);
+        }
+
+        uniqCards.forEach(card => {
+            const key    = card.dataset.uniqueGroup;
+            const sample = parseInt(card.dataset.sample || '10000', 10) || 10000;
+            const modeEl = document.getElementById(`pay_unique_${key}_mode`);
+            const minEl  = document.getElementById(`pay_unique_${key}_min`);
+            const maxEl  = document.getElementById(`pay_unique_${key}_max`);
+            const prevEl = document.getElementById(`uniqPrev_${key}`);
+            if (!modeEl || !minEl || !maxEl || !prevEl) return;
+
+            const mode = modeEl.value;
+            let low    = Math.max(1, parseInt(minEl.value || '1', 10) || 1);
+            let high   = Math.max(1, parseInt(maxEl.value || '999', 10) || 999);
+            if (low > high) [low, high] = [high, low];
+
+            const rangeDisabled = !masterOn || mode === 'none';
+            minEl.disabled = !masterOn || mode === 'none';
+            maxEl.disabled = !masterOn || mode === 'none';
+            card.classList.toggle('is-off', rangeDisabled);
+
+            if (!masterOn || mode === 'none') {
+                prevEl.textContent = `${formatRp(sample)} → ${formatRp(sample)} (pas)`;
+            } else if (mode === 'sub') {
+                const maxDelta = Math.max(0, sample - floor);
+                const effLow   = Math.min(low, maxDelta);
+                const effHigh  = Math.min(high, maxDelta);
+                const a = Math.max(floor, sample - effHigh);
+                const b = Math.max(floor, sample - effLow);
+                prevEl.textContent = `${formatRp(sample)} → ${formatRp(a)} – ${formatRp(b)}`;
+            } else {
+                prevEl.textContent = `${formatRp(sample)} → ${formatRp(sample + low)} – ${formatRp(sample + high)}`;
+            }
+        });
+    }
+
+    window.setFloorAmount = function (val) {
+        if (uniqFloor) {
+            uniqFloor.value = val;
+            updateUniquePreview();
+        }
+    };
+
+    window.setUniqueRange = function (key, min, max) {
+        const minEl = document.getElementById(`pay_unique_${key}_min`);
+        const maxEl = document.getElementById(`pay_unique_${key}_max`);
+        if (minEl) minEl.value = min;
+        if (maxEl) maxEl.value = max;
+        updateUniquePreview();
+    };
+
+    uniqEnabled?.addEventListener('change', updateUniquePreview);
+    uniqFloor?.addEventListener('input', updateUniquePreview);
+    uniqCards.forEach(card => {
+        const key = card.dataset.uniqueGroup;
+        document.getElementById(`pay_unique_${key}_mode`)?.addEventListener('change', updateUniquePreview);
+        document.getElementById(`pay_unique_${key}_min`)?.addEventListener('input', updateUniquePreview);
+        document.getElementById(`pay_unique_${key}_max`)?.addEventListener('input', updateUniquePreview);
+    });
+    updateUniquePreview();
 })();

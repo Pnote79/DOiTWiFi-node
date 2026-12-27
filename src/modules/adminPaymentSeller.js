@@ -559,6 +559,17 @@ function handleAdminGateway(req, res) {
     pay_gateway: 'midtrans',
     qris_auto_enabled: '1',
     pay_qr_ttl: '900',
+    pay_unique_enabled: '1',
+    pay_unique_min_amount: '1000',
+    pay_unique_voucher_mode: 'sub',
+    pay_unique_voucher_min: '1',
+    pay_unique_voucher_max: '299',
+    pay_unique_invoice_mode: 'add',
+    pay_unique_invoice_min: '1',
+    pay_unique_invoice_max: '999',
+    pay_unique_other_mode: 'add',
+    pay_unique_other_min: '1',
+    pay_unique_other_max: '999',
     midtrans_is_prod: '1',
     midtrans_base_url: 'https://api.midtrans.com',
     midtrans_server_key: '',
@@ -609,7 +620,52 @@ function handleAdminGateway(req, res) {
         pay_gateway: gateway,
         qris_auto_enabled: req.body.qris_auto_enabled ? '1' : '0',
         pay_qr_ttl: String(ttl),
+        pay_unique_enabled: req.body.pay_unique_enabled ? '1' : '0',
       };
+
+      const floorRaw = String(req.body.pay_unique_min_amount ?? '1000').trim();
+      if (!/^\d+$/.test(floorRaw)) throw new Error('Batas minimal nominal akhir harus berupa angka.');
+      const floorAmt = Number(floorRaw);
+      if (floorAmt < 100 || floorAmt > 1000000) {
+        throw new Error('Batas minimal nominal akhir harus antara Rp 100 sampai Rp 1.000.000.');
+      }
+      values.pay_unique_min_amount = String(floorAmt);
+
+      const uniqueGroups = [
+        ['voucher', 'Harga Voucher'],
+        ['invoice', 'Tagihan Bulanan'],
+        ['other', 'Top Up Seller (QRIS) & Lainnya'],
+      ];
+      for (const [gKey, gLabel] of uniqueGroups) {
+        const mode = String(req.body[`pay_unique_${gKey}_mode`] ?? settings[`pay_unique_${gKey}_mode`] ?? 'add').trim();
+        if (!['add', 'sub', 'none'].includes(mode)) {
+          throw new Error(`Mode nilai unik ${gLabel} tidak valid.`);
+        }
+        const minRaw = String(
+          req.body[`pay_unique_${gKey}_min`] !== undefined
+            ? req.body[`pay_unique_${gKey}_min`]
+            : settings[`pay_unique_${gKey}_min`] ?? '1'
+        ).trim();
+        const maxRaw = String(
+          req.body[`pay_unique_${gKey}_max`] !== undefined
+            ? req.body[`pay_unique_${gKey}_max`]
+            : settings[`pay_unique_${gKey}_max`] ?? '999'
+        ).trim();
+        if (!/^\d+$/.test(minRaw) || !/^\d+$/.test(maxRaw)) {
+          throw new Error(`Rentang nilai unik ${gLabel} harus berupa angka.`);
+        }
+        const uMin = Number(minRaw);
+        const uMax = Number(maxRaw);
+        if (uMin < 1 || uMax < 1 || uMax > 9999) {
+          throw new Error(`Rentang nilai unik ${gLabel} harus antara 1 sampai 9999.`);
+        }
+        if (uMin > uMax) {
+          throw new Error(`Nilai unik minimal ${gLabel} tidak boleh lebih besar dari maksimal.`);
+        }
+        values[`pay_unique_${gKey}_mode`] = mode;
+        values[`pay_unique_${gKey}_min`] = String(uMin);
+        values[`pay_unique_${gKey}_max`] = String(uMax);
+      }
 
       if (gateway === 'midtrans') {
         values.midtrans_is_prod = req.body.midtrans_is_prod ? '1' : '0';
@@ -649,6 +705,7 @@ function handleAdminGateway(req, res) {
         if (key in req.body) settings[key] = String(req.body[key]);
       }
       settings.qris_auto_enabled = req.body.qris_auto_enabled ? '1' : '0';
+      settings.pay_unique_enabled = req.body.pay_unique_enabled ? '1' : '0';
       settings.midtrans_is_prod = req.body.midtrans_is_prod ? '1' : '0';
     }
   }
@@ -838,8 +895,96 @@ function handleAdminGateway(req, res) {
                     </div>
                 </div>
 
+            </div>
+        </section>
+
+        <section class="py-panel mt-3" id="uniquePanel">
+            <div class="py-panel-hd">
+                <h2>🔢 Pengaturan Nilai Unik (Kode Unik)</h2>
+                <span style="font-size:.75rem;color:var(--py-muted);">Atur nominal unik untuk Voucher, Tagihan, &amp; Top Up QRIS</span>
+            </div>
+
+            <div class="py-panel-bd">
+                <div class="row">
+                    <div class="col-md-7 form-group">
+                        <label class="sw-box" for="pay_unique_enabled" style="cursor:pointer;">
+                            <span>
+                                <span class="sw-title">Aktifkan Nilai Unik Otomatis</span>
+                                <span class="sw-sub">Tambahkan/kurangi kode unik agar mutasi QRIS otomatis cocok tanpa bentrok</span>
+                            </span>
+                            <input class="sw-input" type="checkbox" id="pay_unique_enabled" name="pay_unique_enabled" value="1"
+                                   ${settings.pay_unique_enabled === '1' ? 'checked' : ''}>
+                        </label>
+                    </div>
+
+                    <div class="col-md-5 form-group">
+                        <label class="form-lbl" for="pay_unique_min_amount">Batas Minimal Nominal Akhir (Rp)</label>
+                        <input class="py-ctrl" id="pay_unique_min_amount" name="pay_unique_min_amount" type="number" min="100" max="1000000"
+                               value="${e(settings.pay_unique_min_amount)}" required>
+                        <div class="preset-row">
+                            <button type="button" class="preset-btn" onclick="setFloorAmount(500)">Rp 500</button>
+                            <button type="button" class="preset-btn" onclick="setFloorAmount(1000)">Rp 1.000</button>
+                            <button type="button" class="preset-btn" onclick="setFloorAmount(2000)">Rp 2.000</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="uniq-grid" id="uniqueRulesWrap">
+                    ${[
+                      { key: 'voucher', icon: '🎫', title: 'Harga Voucher (Hotspot)', desc: 'Berlaku untuk pembelian voucher hotspot di portal tagihan & login page.', sample: 5000 },
+                      { key: 'invoice', icon: '🧾', title: 'Tagihan Bulanan (Member)', desc: 'Berlaku untuk pembayaran tagihan/invoice pelanggan bulanan.', sample: 100000 },
+                      { key: 'other', icon: '💰', title: 'Top Up Seller (QRIS) & Lainnya', desc: 'Berlaku untuk top up saldo seller via QRIS otomatis dan transaksi lainnya. Top up manual admin tetap nominal pas.', sample: 25000 },
+                    ]
+                      .map((u) => {
+                        const mode = settings[`pay_unique_${u.key}_mode`] || 'add';
+                        const minV = settings[`pay_unique_${u.key}_min`] || '1';
+                        const maxV = settings[`pay_unique_${u.key}_max`] || '999';
+                        return `
+                        <div class="uniq-card" data-unique-group="${u.key}" data-sample="${u.sample}">
+                            <div class="uniq-head">
+                                <div>
+                                    <div class="uniq-title">${u.icon} ${e(u.title)}</div>
+                                    <div class="uniq-desc">${e(u.desc)}</div>
+                                </div>
+                                <span class="uniq-preview" id="uniqPrev_${u.key}">-</span>
+                            </div>
+
+                            <div class="row mt-2">
+                                <div class="col-md-5 form-group mb-md-0">
+                                    <label class="form-lbl" for="pay_unique_${u.key}_mode">Mode Nominal Unik</label>
+                                    <select class="py-ctrl" id="pay_unique_${u.key}_mode" name="pay_unique_${u.key}_mode">
+                                        <option value="add" ${mode === 'add' ? 'selected' : ''}>➕ Tambah (+)</option>
+                                        <option value="sub" ${mode === 'sub' ? 'selected' : ''}>➖ Kurang (-)</option>
+                                        <option value="none" ${mode === 'none' ? 'selected' : ''}>⛔ Nonaktif (Harga Pas)</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-6 col-md-3 form-group mb-0">
+                                    <label class="form-lbl" for="pay_unique_${u.key}_min">Min (Rp)</label>
+                                    <input class="py-ctrl" id="pay_unique_${u.key}_min" name="pay_unique_${u.key}_min"
+                                           type="number" min="1" max="9999" value="${e(minV)}" required>
+                                </div>
+
+                                <div class="col-6 col-md-4 form-group mb-0">
+                                    <label class="form-lbl" for="pay_unique_${u.key}_max">Max (Rp)</label>
+                                    <input class="py-ctrl" id="pay_unique_${u.key}_max" name="pay_unique_${u.key}_max"
+                                           type="number" min="1" max="9999" value="${e(maxV)}" required>
+                                </div>
+                            </div>
+
+                            <div class="preset-row mt-2">
+                                <button type="button" class="preset-btn" onclick="setUniqueRange('${u.key}', 1, 99)">1–99</button>
+                                <button type="button" class="preset-btn" onclick="setUniqueRange('${u.key}', 1, 299)">1–299</button>
+                                <button type="button" class="preset-btn" onclick="setUniqueRange('${u.key}', 1, 499)">1–499</button>
+                                <button type="button" class="preset-btn" onclick="setUniqueRange('${u.key}', 1, 999)">1–999</button>
+                            </div>
+                        </div>`;
+                      })
+                      .join('')}
+                </div>
+
                 <div class="save-bar">
-                    <span style="font-size:.78rem;color:var(--py-muted);">Perubahan langsung aktif untuk portal QRIS &amp; pembayaran member.</span>
+                    <span style="font-size:.78rem;color:var(--py-muted);">Perubahan gateway &amp; nilai unik langsung aktif untuk portal QRIS &amp; pembayaran member.</span>
                     <button type="submit" class="btn-save">💾 Simpan Pengaturan</button>
                 </div>
             </div>
@@ -1633,7 +1778,7 @@ function handleAdminSellers(req, res) {
                     </div>
                     <div class="col-7 form-group">
                         <label for="tp-amount">Nominal (Rp) *</label>
-                        <input id="tp-amount" name="amount" type="number" min="1" step="1000" class="form-control" required oninput="updateTopupPreview()">
+                        <input id="tp-amount" name="amount" type="number" min="1" step="1" class="form-control" required oninput="updateTopupPreview()">
                     </div>
                 </div>
 

@@ -551,11 +551,322 @@ async function handleMikrotikRpc(req, res) {
   return res.json({ ok: false, msg: `Action tidak dikenali: ${action}` }, 400);
 }
 
+function splitPair(val) {
+  const s = String(val || '').trim();
+  if (!s) return [0, 0];
+  if (!s.includes('/')) return [parseInt(s.replace(/\D+/g, ''), 10) || 0, 0];
+  const [a, b] = s.split('/');
+  return [parseInt(String(a).replace(/\D+/g, ''), 10) || 0, parseInt(String(b).replace(/\D+/g, ''), 10) || 0];
+}
+
+function fmtRateUnit(raw) {
+  const bits = parseInt(String(raw || '0'), 10) || 0;
+  if (bits <= 0) return '0';
+  if (bits % 1000000 === 0) return `${bits / 1000000}M`;
+  if (bits % 1000 === 0) return `${bits / 1000}k`;
+  return String(bits);
+}
+
+function fmtMaxLimitPair(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s === '0/0') return '';
+  if (!s.includes('/')) return fmtRateUnit(s);
+  const [u, d] = s.split('/');
+  const uf = fmtRateUnit(u);
+  const df = fmtRateUnit(d);
+  return uf === '0' && df === '0' ? '' : `${uf}/${df}`;
+}
+
+async function handleQueueTrafficRpc(req, res) {
+  if (!requireAdmin(req, res, { json: true })) return;
+  const queueId = String(req.query.id || '').trim();
+  const queueName = String(req.query.name || '').trim();
+  if (!queueId && !queueName) {
+    return res.json({ ok: false, msg: 'Parameter id atau name queue wajib diisi.' }, 400);
+  }
+  const router = store.resolveActiveRouter(req);
+  const api = await store.connectRouter(router, 4000);
+  if (!api) {
+    return res.json({ ok: false, msg: 'Gagal terhubung ke router MikroTik.' });
+  }
+  try {
+    const proplist = '.id,name,parent,target,max-limit,limit-at,burst-limit,burst-threshold,burst-time,priority,bytes,packets,rate,packet-rate,queued-bytes,queued-packets,total-bytes,total-packets,total-rate,dropped,disabled,invalid,comment';
+    let rows = [];
+    if (queueId) {
+      rows = await api.comm('/queue/simple/print', { '.proplist': proplist, '?.id': queueId });
+    } else {
+      rows = await api.comm('/queue/simple/print', { '.proplist': proplist, '?name': queueName });
+    }
+    if ((!Array.isArray(rows) || !rows.length) && queueId && queueName) {
+      rows = await api.comm('/queue/simple/print', { '.proplist': proplist, '?name': queueName });
+    }
+    const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+    if (!row) return res.json({ ok: false, msg: 'Simple Queue tidak ditemukan di MikroTik.' });
+
+    const [rateUp, rateDown] = splitPair(row.rate);
+    const [bytesUp, bytesDown] = splitPair(row.bytes);
+    const [pktUp, pktDown] = splitPair(row.packets);
+    const [pktRateUp, pktRateDown] = splitPair(row['packet-rate']);
+    const [dropUp, dropDown] = splitPair(row.dropped);
+    const [maxUp, maxDown] = splitPair(row['max-limit']);
+
+    return res.json({
+      ok: true,
+      ts: Math.floor(Date.now() / 1000),
+      queue: {
+        id: String(row['.id'] || ''),
+        name: String(row.name || ''),
+        parent: String(row.parent || ''),
+        target: String(row.target || ''),
+        comment: String(row.comment || ''),
+        priority: String(row.priority || ''),
+        max_limit_raw: String(row['max-limit'] || '0/0'),
+        max_limit_fmt: fmtMaxLimitPair(row['max-limit']) || 'Unlimited',
+        limit_at_fmt: fmtMaxLimitPair(row['limit-at']) || '-',
+        burst_limit_fmt: fmtMaxLimitPair(row['burst-limit']) || '-',
+        max_up: maxUp,
+        max_down: maxDown,
+        rate_up: rateUp,
+        rate_down: rateDown,
+        bytes_up: bytesUp,
+        bytes_down: bytesDown,
+        bytes_total: bytesUp + bytesDown,
+        packets_up: pktUp,
+        packets_down: pktDown,
+        pkt_rate_up: pktRateUp,
+        pkt_rate_down: pktRateDown,
+        dropped_up: dropUp,
+        dropped_down: dropDown,
+        disabled: String(row.disabled || 'false').toLowerCase() === 'true',
+        invalid: String(row.invalid || 'false').toLowerCase() === 'true',
+      },
+    });
+  } catch (e) {
+    return res.json({ ok: false, msg: `Error: ${e.message}` });
+  } finally {
+    api.disconnect();
+  }
+}
+
+function ensureDeviceCredsTable() {
+  store.app().exec(`
+    CREATE TABLE IF NOT EXISTS device_creds (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      dev_key     TEXT NOT NULL UNIQUE,
+      dev_type    TEXT NOT NULL DEFAULT 'pppoe',
+      dev_name    TEXT NOT NULL DEFAULT '',
+      router_name TEXT NOT NULL DEFAULT '',
+      router_user TEXT NOT NULL DEFAULT 'admin',
+      router_pass TEXT NOT NULL DEFAULT 'admin',
+      ssid        TEXT NOT NULL DEFAULT '',
+      wifi_pass   TEXT NOT NULL DEFAULT '',
+      updated_at  DATETIME DEFAULT (datetime('now', '+7 hours'))
+    )
+  `);
+}
+
+async function handleDeviceDetailRpc(req, res) {
+  if (!requireAdmin(req, res, { json: true })) return;
+  ensureDeviceCredsTable();
+  const body = req.body || {};
+  const action = String(body.action || req.query.action || 'get').trim();
+  const rawType = String(body.type || req.query.type || 'pppoe').toLowerCase().trim();
+  const type = rawType === 'static' ? 'static' : 'pppoe';
+  const name = String(body.name || req.query.name || '').trim();
+  let ip = String(body.ip || req.query.ip || '').trim();
+
+  if (!name && !ip) {
+    return res.json({ ok: false, msg: 'Nama perangkat atau IP wajib diisi.' }, 400);
+  }
+  const devKey = `${type}:${(name || ip).toLowerCase()}`;
+  const db = store.app();
+
+  if (action === 'save_creds' && req.method === 'POST') {
+    const rUser = String(body.router_user || 'admin').trim() || 'admin';
+    const rPass = String(body.router_pass || 'admin').trim() || 'admin';
+    const rName = String(body.router_name || '').trim();
+    const ssid = String(body.ssid || '').trim();
+    const wPass = String(body.wifi_pass || '').trim();
+    db.prepare(`
+      INSERT INTO device_creds (dev_key, dev_type, dev_name, router_name, router_user, router_pass, ssid, wifi_pass, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+      ON CONFLICT(dev_key) DO UPDATE SET
+        router_name = excluded.router_name,
+        router_user = excluded.router_user,
+        router_pass = excluded.router_pass,
+        ssid        = excluded.ssid,
+        wifi_pass   = excluded.wifi_pass,
+        updated_at  = datetime('now', '+7 hours')
+    `).run(devKey, type, name, rName, rUser, rPass, ssid, wPass);
+    return res.json({
+      ok: true,
+      msg: 'Data kredensial & WiFi berhasil disimpan ke database.',
+      router_name: rName,
+      router_user: rUser,
+      router_pass: rPass,
+      ssid,
+      wifi_pass: wPass,
+    });
+  }
+
+  let credRow = null;
+  try {
+    credRow = db.prepare('SELECT * FROM device_creds WHERE dev_key = ? LIMIT 1').get(devKey) || null;
+  } catch { credRow = null; }
+
+  const routerUser = credRow?.router_user || 'admin';
+  const routerPass = credRow?.router_pass || 'admin';
+  let routerName = credRow?.router_name || '';
+  const savedSsid = credRow?.ssid || '';
+  const savedWPass = credRow?.wifi_pass || '';
+  const credSource = credRow ? 'database' : 'default';
+
+  let pppoeUser = type === 'pppoe' ? name : '';
+  let pppoePass = '';
+  let profile = '';
+  let comment = '';
+
+  if (type === 'pppoe' && name) {
+    const router = store.resolveActiveRouter(req);
+    const api = await store.connectRouter(router, 4000);
+    if (api) {
+      try {
+        const secrets = await api.comm('/ppp/secret/print', {
+          '?name': name,
+          '.proplist': 'name,password,profile,remote-address,comment,disabled',
+        });
+        if (Array.isArray(secrets) && secrets[0]) {
+          const s = secrets[0];
+          pppoeUser = String(s.name || name);
+          pppoePass = String(s.password || '');
+          profile = String(s.profile || '');
+          comment = String(s.comment || '');
+          if (!ip || ip === '-') ip = String(s['remote-address'] || '');
+        }
+      } catch {} finally { api.disconnect(); }
+    }
+  }
+
+  return res.json({
+    ok: true,
+    type,
+    name,
+    ip,
+    pppoe_user: pppoeUser,
+    pppoe_pass: pppoePass,
+    profile,
+    comment,
+    router_name: routerName || name || 'Router Client',
+    router_user: routerUser,
+    router_pass: routerPass,
+    cred_source: credSource,
+    is_ont: false,
+    acs_ok: false,
+    acs_msg: 'Data lokal/MikroTik dimuat. SSID & kredensial router dapat disimpan ke database.',
+    ont: {
+      model: '',
+      serial: '',
+      vendor: '',
+      rx_power: '',
+      tx_power: '',
+      temp: '',
+      ssid: savedSsid,
+      wifi_pass: savedWPass,
+      uptime: '',
+    },
+  });
+}
+
+function ensureSellerChatTable() {
+  store.app().exec(`
+    CREATE TABLE IF NOT EXISTS seller_chats (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      router_id   INTEGER NOT NULL DEFAULT 1,
+      seller_id   INTEGER NOT NULL DEFAULT 0,
+      sender_id   INTEGER NOT NULL DEFAULT 0,
+      sender_role TEXT NOT NULL DEFAULT 'admin',
+      sender_name TEXT NOT NULL DEFAULT 'Admin',
+      target_role TEXT NOT NULL DEFAULT '',
+      message     TEXT NOT NULL DEFAULT '',
+      is_read     INTEGER NOT NULL DEFAULT 0,
+      created_at  DATETIME DEFAULT (datetime('now', '+7 hours'))
+    )
+  `);
+}
+
+async function handleSellerChatRpc(req, res) {
+  if (!requireAdmin(req, res, { json: true })) return;
+  ensureSellerChatTable();
+  const db = store.app();
+  const router = store.resolveActiveRouter(req);
+  const routerId = Number(router?.id || req.session?.active_router_id || 1) || 1;
+  const adminId = Number(req.session?.user_id || 0) || 0;
+  const adminName = String(req.session?.username || 'Admin');
+  const body = req.body || {};
+  const action = String(req.query.action || body.action || 'inbox').trim();
+
+  try {
+    if (req.method === 'GET') {
+      if (action === 'inbox') {
+        const sellers = db.prepare(`SELECT id, username, name FROM users WHERE role = 'seller' ORDER BY username ASC`).all();
+        const threads = sellers.map((s) => {
+          const last = db.prepare(`SELECT message, sender_role, created_at FROM seller_chats WHERE router_id = ? AND seller_id = ? ORDER BY id DESC LIMIT 1`).get(routerId, s.id) || null;
+          const unread = db.prepare(`SELECT COUNT(*) AS c FROM seller_chats WHERE router_id = ? AND seller_id = ? AND sender_role != 'admin' AND is_read = 0`).get(routerId, s.id)?.c || 0;
+          return {
+            seller_id: s.id,
+            username: s.username,
+            name: s.name || s.username,
+            last_message: last?.message || '',
+            last_role: last?.sender_role || '',
+            last_at: last?.created_at || '',
+            unread_count: Number(unread),
+          };
+        });
+        const broadcasts = db.prepare(`SELECT id, sender_name, target_role, message, created_at FROM seller_chats WHERE router_id = ? AND seller_id = 0 ORDER BY id DESC LIMIT 20`).all(routerId);
+        return res.json({ ok: true, threads, broadcasts });
+      }
+      if (action === 'thread') {
+        const sellerId = parseInt(String(req.query.seller_id || '0'), 10) || 0;
+        if (sellerId <= 0) return res.json({ ok: false, message: 'Seller tidak valid.' }, 400);
+        db.prepare(`UPDATE seller_chats SET is_read = 1 WHERE router_id = ? AND seller_id = ? AND sender_role != 'admin'`).run(routerId, sellerId);
+        const messages = db.prepare(`SELECT * FROM seller_chats WHERE router_id = ? AND seller_id = ? ORDER BY id ASC LIMIT 100`).all(routerId, sellerId);
+        return res.json({ ok: true, messages });
+      }
+      return res.json({ ok: false, message: 'Aksi GET tidak dikenal.' }, 400);
+    }
+
+    if (req.method === 'POST') {
+      if (action === 'reply') {
+        const sellerId = parseInt(String(body.seller_id || '0'), 10) || 0;
+        const message = String(body.message || '').trim();
+        if (sellerId <= 0 || !message) return res.json({ ok: false, message: 'Pilih seller dan isi pesan terlebih dahulu.' }, 400);
+        const info = db.prepare(`INSERT INTO seller_chats (router_id, seller_id, sender_id, sender_role, sender_name, message, is_read) VALUES (?, ?, ?, 'admin', ?, ?, 1)`).run(routerId, sellerId, adminId, adminName, message);
+        const messages = db.prepare(`SELECT * FROM seller_chats WHERE router_id = ? AND seller_id = ? ORDER BY id ASC LIMIT 100`).all(routerId, sellerId);
+        return res.json({ ok: true, id: info.lastInsertRowid, messages });
+      }
+      if (action === 'broadcast') {
+        const targetRole = String(body.target_role || 'seller').trim();
+        const message = String(body.message || '').trim();
+        if (!message) return res.json({ ok: false, message: 'Isi pesan broadcast tidak boleh kosong.' }, 400);
+        const info = db.prepare(`INSERT INTO seller_chats (router_id, seller_id, sender_id, sender_role, sender_name, target_role, message, is_read) VALUES (?, 0, ?, 'admin', ?, ?, ?, 1)`).run(routerId, adminId, adminName, targetRole, message);
+        const broadcasts = db.prepare(`SELECT id, sender_name, target_role, message, created_at FROM seller_chats WHERE router_id = ? AND seller_id = 0 ORDER BY id DESC LIMIT 20`).all(routerId);
+        return res.json({ ok: true, id: info.lastInsertRowid, message: 'Broadcast berhasil dikirim!', broadcasts });
+      }
+    }
+    return res.json({ ok: false, message: 'Method / aksi tidak didukung.' }, 405);
+  } catch (e) {
+    return res.json({ ok: false, message: e.message }, 500);
+  }
+}
+
 function registerRpcRoutes(router) {
   router.all('/simple/rpc/sessions', handleSessionsRpc);
   router.all('/simple/api/sessions', handleSessionsRpc);
   router.all('/simple/rpc/mikrotik', handleMikrotikRpc);
   router.all('/simple/api/mikrotik', handleMikrotikRpc);
+  router.all('/simple/rpc/queue-traffic', handleQueueTrafficRpc);
+  router.all('/simple/rpc/device-detail', handleDeviceDetailRpc);
+  router.all('/simple/rpc/seller-chat', handleSellerChatRpc);
 }
 
 module.exports = {

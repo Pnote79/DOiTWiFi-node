@@ -1261,9 +1261,20 @@ function sellerAct(act, id) {
 
 // ==================== 9. INCOME (/simple/admin/income) ====================
 
+const EXPENSE_CATEGORIES = {
+  bw: { label: 'Bayar BW / Internet', icon: '🌐', color: '#2563eb' },
+  alat: { label: 'Pembelian Alat', icon: '🔧', color: '#d97706' },
+  teknisi: { label: 'Bayar Teknisi', icon: '👷', color: '#7c3aed' },
+  listrik: { label: 'Listrik & Operasional', icon: '⚡', color: '#0891b2' },
+  sewa: { label: 'Sewa / Lokasi', icon: '🏠', color: '#059669' },
+  lainnya: { label: 'Lainnya', icon: '📦', color: '#64748b' },
+};
+
 async function handleAdminIncome(req, res) {
   if (!requireAdmin(req, res)) return;
   const router = store.resolveActiveRouter(req);
+  const activeRouterId = Number(router?.id || req.session?.active_router_id || 0);
+  const csrfToken = req.ensureCsrf('csrf_income_expenses');
 
   const months = [
     'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -1283,6 +1294,76 @@ async function handleAdminIncome(req, res) {
 
   let filterYear = rawTahun === '' ? currentYear : parseInt(rawTahun, 10);
   if (Number.isNaN(filterYear) || filterYear < 2000 || filterYear > 2100) filterYear = currentYear;
+
+  let activeTab = String(req.query.tab || 'ringkasan').trim().toLowerCase();
+  if (!['ringkasan', 'pengeluaran'].includes(activeTab)) activeTab = 'ringkasan';
+
+  // ---- POST CRUD PENGELUARAN ----
+  if (req.method === 'POST') {
+    let redirMonth = filterMonth;
+    let redirYear = filterYear;
+    try {
+      if (!req.verifyCsrf(String(req.body.csrf || ''), 'csrf_income_expenses')) {
+        throw new Error('Token keamanan tidak valid. Muat ulang halaman lalu coba lagi.');
+      }
+      const action = String(req.body.action || '').trim();
+      const rm = parseInt(String(req.body.filter_bulan ?? filterMonth), 10);
+      const ry = parseInt(String(req.body.filter_tahun ?? filterYear), 10);
+      if (Number.isFinite(rm) && rm >= 0 && rm <= 12) redirMonth = rm;
+      if (Number.isFinite(ry) && ry >= 2000 && ry <= 2100) redirYear = ry;
+
+      if (action === 'add_expense') {
+        const expDate = String(req.body.exp_date || '').trim();
+        const amount = parseInt(String(req.body.amount || '0').replace(/\D+/g, ''), 10) || 0;
+        store.expenseCreate({
+          router_id: activeRouterId,
+          exp_date: expDate,
+          category: String(req.body.category || 'lainnya'),
+          title: String(req.body.title || ''),
+          amount,
+          notes: String(req.body.notes || ''),
+          created_by: String(req.session?.username || 'admin'),
+        });
+        if (/^\d{4}-\d{2}-\d{2}$/.test(expDate) && redirMonth !== 0) {
+          redirYear = parseInt(expDate.slice(0, 4), 10);
+          redirMonth = parseInt(expDate.slice(5, 7), 10);
+        }
+        req.session.income_flash = {
+          type: 'success',
+          msg: `Pengeluaran sebesar Rp ${formatNumber(amount)} berhasil ditambahkan dan langsung memotong Pendapatan Bersih.`,
+        };
+      } else if (action === 'edit_expense') {
+        const id = parseInt(String(req.body.id || '0'), 10) || 0;
+        const amount = parseInt(String(req.body.amount || '0').replace(/\D+/g, ''), 10) || 0;
+        store.expenseUpdate(
+          id,
+          {
+            exp_date: String(req.body.exp_date || '').trim(),
+            category: String(req.body.category || 'lainnya'),
+            title: String(req.body.title || ''),
+            amount,
+            notes: String(req.body.notes || ''),
+          },
+          activeRouterId
+        );
+        req.session.income_flash = { type: 'success', msg: 'Data pengeluaran berhasil diperbarui.' };
+      } else if (action === 'delete_expense') {
+        const id = parseInt(String(req.body.id || '0'), 10) || 0;
+        store.expenseDelete(id, activeRouterId);
+        req.session.income_flash = {
+          type: 'success',
+          msg: 'Pengeluaran berhasil dihapus. Pendapatan bersih otomatis dihitung ulang.',
+        };
+      } else {
+        throw new Error('Aksi tidak dikenal.');
+      }
+    } catch (err) {
+      req.session.income_flash = { type: 'error', msg: err.message };
+    }
+    return res.redirect(`/simple/admin/income?bulan=${redirMonth}&tahun=${redirYear}&tab=pengeluaran`);
+  }
+
+  const flash = req.popFlash('income_flash');
 
   const isYearlyMode = filterMonth === 0;
   const prevMonth = isYearlyMode ? 0 : (filterMonth === 1 ? 12 : filterMonth - 1);
@@ -1309,6 +1390,19 @@ async function handleAdminIncome(req, res) {
     }
   }
 
+  // ---- AMBIL PENGELUARAN ----
+  let periodExpenses = [];
+  let expenseError = '';
+  let expenseYears = [];
+  try {
+    periodExpenses = isYearlyMode
+      ? store.expenseListForYear(filterYear, activeRouterId)
+      : store.expenseListForMonth(filterMonth, filterYear, activeRouterId);
+    expenseYears = store.expenseAvailableYears();
+  } catch (err) {
+    expenseError = `Gagal membaca data pengeluaran: ${err.message}`;
+  }
+
   let voucherIncome = 0;
   let voucherSellerMargin = 0;
   let voucherCount = 0;
@@ -1319,8 +1413,10 @@ async function handleAdminIncome(req, res) {
   const daysInMonth = isYearlyMode ? 12 : new Date(filterYear, filterMonth, 0).getDate();
   const bucketVoucher = new Array(daysInMonth).fill(0);
   const bucketMonthly = new Array(daysInMonth).fill(0);
+  const bucketExpense = new Array(daysInMonth).fill(0);
   const yearSet = new Set();
   for (let y = currentYear + 1; y >= currentYear - 5; y--) yearSet.add(y);
+  for (const ey of expenseYears) yearSet.add(ey);
 
   for (const rec of records) {
     const [ryStr, rmStr, rdStr] = String(rec.date || '').split('-');
@@ -1346,6 +1442,21 @@ async function handleAdminIncome(req, res) {
     filteredRecords.push(rec);
   }
 
+  let totalExpense = 0;
+  const expByCategory = {};
+  for (const k of Object.keys(EXPENSE_CATEGORIES)) expByCategory[k] = 0;
+  for (const exp of periodExpenses) {
+    const amt = Math.max(0, Number(exp.amount || 0));
+    const cat = EXPENSE_CATEGORIES[exp.category] ? exp.category : 'lainnya';
+    totalExpense += amt;
+    expByCategory[cat] += amt;
+    const [eyStr, emStr, edStr] = String(exp.exp_date || '').split('-');
+    const bucketIdx = isYearlyMode ? Number(emStr) - 1 : Number(edStr) - 1;
+    if (Number(eyStr) === filterYear && (isYearlyMode || Number(emStr) === filterMonth)) {
+      if (bucketIdx >= 0 && bucketIdx < daysInMonth) bucketExpense[bucketIdx] += amt;
+    }
+  }
+
   filteredRecords.sort((a, b) => {
     const cmp = String(b.date).localeCompare(String(a.date));
     if (cmp !== 0) return cmp;
@@ -1353,11 +1464,17 @@ async function handleAdminIncome(req, res) {
   });
 
   const totalIncome = voucherIncome + monthlyIncome;
+  const netIncome = totalIncome - totalExpense;
   const totalCount = voucherCount + monthlyCount;
   const voucherPct = totalIncome > 0 ? Number(((voucherIncome / totalIncome) * 100).toFixed(1)) : 0;
   const monthlyPct = totalIncome > 0 ? Number(((monthlyIncome / totalIncome) * 100).toFixed(1)) : 0;
+  const expensePct = totalIncome > 0 ? Math.min(100, Number(((totalExpense / totalIncome) * 100).toFixed(1))) : (totalExpense > 0 ? 100 : 0);
   const periodLabel = isYearlyMode ? `Tahun ${filterYear} (Semua Bulan)` : `${months[filterMonth - 1]} ${filterYear}`;
   const years = Array.from(yearSet).sort((a, b) => b - a);
+  const defaultExpDate =
+    !isYearlyMode && filterMonth === currentMonth && filterYear === currentYear
+      ? nowDateTime().slice(0, 10)
+      : `${filterYear}-${String(isYearlyMode ? currentMonth : filterMonth).padStart(2, '0')}-01`;
 
   const monthOptions = [
     `<option value="0"${isYearlyMode ? ' selected' : ''}>Semua Bulan (1 Tahun)</option>`,
@@ -1372,80 +1489,250 @@ async function handleAdminIncome(req, res) {
     labels: chartLabels,
     voucherData: bucketVoucher,
     monthlyData: bucketMonthly,
+    expenseData: bucketExpense,
   });
 
-  const txRowsHtml = filteredRecords.length
-    ? filteredRecords
-        .slice(0, 300)
-        .map((rec) => {
-          const isVch = rec.type === 'Voucher';
-          return `<tr class="tx-row" data-type="${e(rec.type)}">
-            <td style="white-space:nowrap;color:var(--inc-muted);">${e(rec.date)}${rec.time ? ` <small>${e(rec.time)}</small>` : ''}</td>
-            <td><span class="badge-type ${isVch ? 'v' : 'b'}">${e(rec.type)}</span></td>
-            <td>
-              <b>${e(rec.label)}</b>
-              ${rec.sub_label ? `<div style="font-size:.74rem;color:var(--inc-muted);margin-top:2px;">${e(rec.sub_label)}</div>` : ''}
-            </td>
-            <td style="text-align:right;font-weight:800;white-space:nowrap;">
-              Rp ${formatNumber(rec.amount)}
-              ${rec.seller_margin > 0 ? `<div style="font-size:.71rem;font-weight:600;color:var(--inc-muted);">Jual Rp ${formatNumber(rec.retail_price)} · Seller Rp ${formatNumber(rec.seller_margin)}</div>` : ''}
-            </td>
-          </tr>`;
-        })
-        .join('')
-    : `<tr><td colspan="4" style="text-align:center;color:var(--inc-muted);padding:24px;">Belum ada data transaksi pada ${e(periodLabel)}.</td></tr>`;
+  const catOptionsHtml = Object.entries(EXPENSE_CATEGORIES)
+    .map(([k, m]) => `<option value="${e(k)}">${m.icon} ${e(m.label)}</option>`)
+    .join('');
 
-  const content = `
-<header class="inc-topbar">
-  <h1>📊 Laporan Pendapatan</h1>
-  <div class="inc-nav-pills">
-    <a href="/simple/admin/income" class="inc-pill active">📊 Ringkasan Income</a>
-    <a href="/simple/admin/billing" class="inc-pill">📋 Tagihan Bulanan</a>
-    <a href="/simple/invoice?settings=1" class="inc-pill">🎨 Tema Invoice</a>
-  </div>
-</header>
+  let tabBodyHtml = '';
+  if (activeTab === 'pengeluaran') {
+    const catCardsHtml = Object.entries(EXPENSE_CATEGORIES)
+      .map(([k, m]) => {
+        const sum = expByCategory[k] || 0;
+        const pct = totalExpense > 0 ? Number(((sum / totalExpense) * 100).toFixed(1)) : 0;
+        return `<div class="exp-cat-card">
+          <div class="exp-cat-top">
+            <span>${m.icon} ${e(m.label)}</span>
+            <span style="color:${e(m.color)};font-weight:800;">${pct}%</span>
+          </div>
+          <div class="exp-cat-val">Rp ${formatNumber(sum)}</div>
+          <div class="exp-cat-bar"><span style="width:${pct}%;background:${e(m.color)};"></span></div>
+        </div>`;
+      })
+      .join('');
 
-<div class="inc-wrap">
-  ${mtError ? `<div class="inc-alert" role="alert">⚠️ ${e(mtError)}</div>` : ''}
+    const expFilterBtns = Object.entries(EXPENSE_CATEGORIES)
+      .filter(([k]) => (expByCategory[k] || 0) > 0)
+      .map(([k, m]) => `<button type="button" class="inc-pill" data-exp-filter="${e(k)}">${m.icon} ${e(k === 'bw' ? 'BW' : k[0].toUpperCase() + k.slice(1))}</button>`)
+      .join('');
 
-  <form method="get" class="inc-filter-bar">
-    <div class="inc-month-nav">
-      <a class="inc-btn" href="?bulan=${prevMonth}&tahun=${prevYear}" title="${isYearlyMode ? 'Tahun Sebelumnya' : 'Bulan Sebelumnya'}">◀</a>
-      <select id="bulan" name="bulan" class="inc-select" onchange="this.form.submit()">${monthOptions}</select>
-      <select id="tahun" name="tahun" class="inc-select" onchange="this.form.submit()">${yearOptions}</select>
-      <a class="inc-btn" href="?bulan=${nextMonth}&tahun=${nextYear}" title="${isYearlyMode ? 'Tahun Berikutnya' : 'Bulan Berikutnya'}">▶</a>
+    const expRowsHtml = periodExpenses.length
+      ? periodExpenses
+          .map((exp) => {
+            const cKey = EXPENSE_CATEGORIES[exp.category] ? exp.category : 'lainnya';
+            const cMeta = EXPENSE_CATEGORIES[cKey];
+            return `<tr class="exp-row" data-exp-cat="${e(cKey)}">
+              <td style="white-space:nowrap;color:var(--inc-muted);">${e(exp.exp_date)}</td>
+              <td><span class="badge-type e">${cMeta.icon} ${e(cMeta.label)}</span></td>
+              <td>
+                <b>${e(exp.title)}</b>
+                ${exp.notes ? `<div style="font-size:.74rem;color:var(--inc-muted);margin-top:2px;">${e(exp.notes)}</div>` : ''}
+              </td>
+              <td style="text-align:right;font-weight:800;white-space:nowrap;color:#ef4444;">−Rp ${formatNumber(exp.amount)}</td>
+              <td style="text-align:right;white-space:nowrap;">
+                <button type="button" class="inc-btn btn-xs"
+                  onclick="openEditExpenseModal(this)"
+                  data-id="${Number(exp.id)}"
+                  data-date="${e(exp.exp_date)}"
+                  data-category="${e(cKey)}"
+                  data-title="${e(exp.title)}"
+                  data-amount="${Number(exp.amount)}"
+                  data-notes="${e(exp.notes || '')}">✏️ Edit</button>
+                <form method="post" action="?bulan=${filterMonth}&tahun=${filterYear}&tab=pengeluaran" style="display:inline;" onsubmit="return confirm('Hapus catatan pengeluaran ini?');">
+                  <input type="hidden" name="csrf" value="${e(csrfToken)}">
+                  <input type="hidden" name="action" value="delete_expense">
+                  <input type="hidden" name="filter_bulan" value="${filterMonth}">
+                  <input type="hidden" name="filter_tahun" value="${filterYear}">
+                  <input type="hidden" name="id" value="${Number(exp.id)}">
+                  <button type="submit" class="inc-btn btn-xs danger">🗑️</button>
+                </form>
+              </td>
+            </tr>`;
+          })
+          .join('')
+      : `<tr><td colspan="5" style="text-align:center;color:var(--inc-muted);padding:26px;">Belum ada catatan pengeluaran pada ${e(periodLabel)}.</td></tr>`;
+
+    tabBodyHtml = `
+  <section class="inc-card">
+    <div class="inc-card-head">
+      <h2>➕ Catat Pengeluaran Baru</h2>
+      <span>Otomatis memotong Pendapatan Bersih ${e(periodLabel)}</span>
     </div>
-    <div class="inc-month-nav">
-      <a class="inc-btn${!isYearlyMode && filterMonth === currentMonth && filterYear === currentYear ? ' primary' : ''}" href="?bulan=${currentMonth}&tahun=${currentYear}">Bulan Ini</a>
-      <a class="inc-btn${isYearlyMode ? ' primary' : ''}" href="?bulan=0&tahun=${filterYear}">📅 1 Tahun (${filterYear})</a>
-      <button type="submit" class="inc-btn primary">🔍 Tampilkan</button>
-    </div>
-  </form>
 
-  <section class="inc-stats">
-    <div class="stat-card total">
-      <div class="stat-top"><span>Total Pendapatan</span><span>💰</span></div>
-      <div class="stat-val">Rp ${formatNumber(totalIncome)}</div>
-      <div class="stat-sub">${e(periodLabel)} · ${formatNumber(totalCount)} transaksi</div>
+    <div class="exp-preset-row">
+      <span style="font-size:.76rem;font-weight:700;color:var(--inc-muted);">Cepat pilih:</span>
+      <button type="button" class="inc-pill" onclick="fillExpensePreset('bw','Bayar Bandwidth / Internet')">🌐 Bayar BW</button>
+      <button type="button" class="inc-pill" onclick="fillExpensePreset('alat','Pembelian Alat Jaringan')">🔧 Beli Alat</button>
+      <button type="button" class="inc-pill" onclick="fillExpensePreset('teknisi','Bayar Teknisi')">👷 Bayar Teknisi</button>
+      <button type="button" class="inc-pill" onclick="fillExpensePreset('listrik','Bayar Listrik / Operasional')">⚡ Listrik</button>
+      <button type="button" class="inc-pill" onclick="fillExpensePreset('sewa','Bayar Sewa Lokasi')">🏠 Sewa</button>
     </div>
 
-    <div class="stat-card voucher">
-      <div class="stat-top"><span>Pendapatan Voucher (mikhmon)</span><span>🎟️</span></div>
-      <div class="stat-val">Rp ${formatNumber(voucherIncome)}</div>
-      <div class="stat-sub">${formatNumber(voucherCount)} voucher · ${voucherPct}% dari total${voucherSellerMargin > 0 ? ` · Komisi seller Rp ${formatNumber(voucherSellerMargin)}` : ''}</div>
-    </div>
+    <form method="post" action="?bulan=${filterMonth}&tahun=${filterYear}&tab=pengeluaran" class="exp-form" autocomplete="off">
+      <input type="hidden" name="csrf" value="${e(csrfToken)}">
+      <input type="hidden" name="action" value="add_expense">
+      <input type="hidden" name="filter_bulan" value="${filterMonth}">
+      <input type="hidden" name="filter_tahun" value="${filterYear}">
 
-    <div class="stat-card bulanan">
-      <div class="stat-top"><span>Pendapatan Bulanan (doitwifi)</span><span>📅</span></div>
-      <div class="stat-val">Rp ${formatNumber(monthlyIncome)}</div>
-      <div class="stat-sub">${formatNumber(monthlyCount)} pembayaran · ${monthlyPct}% dari total</div>
-    </div>
+      <div class="exp-form-grid">
+        <div>
+          <label class="exp-lbl" for="exp_date">Tanggal *</label>
+          <input class="exp-ctrl" type="date" id="exp_date" name="exp_date" value="${e(defaultExpDate)}" required>
+        </div>
+        <div>
+          <label class="exp-lbl" for="exp_cat">Kategori *</label>
+          <select class="exp-ctrl" id="exp_cat" name="category" required>${catOptionsHtml}</select>
+        </div>
+        <div class="exp-span-2">
+          <label class="exp-lbl" for="exp_title">Keterangan *</label>
+          <input class="exp-ctrl" type="text" id="exp_title" name="title" maxlength="200" placeholder="Contoh: Bayar BW Dedicated / Kabel FO 100m / Jasa Teknisi" required>
+        </div>
+        <div>
+          <label class="exp-lbl" for="exp_amount">Nominal (Rp) *</label>
+          <input class="exp-ctrl" type="number" id="exp_amount" name="amount" min="1" step="1" placeholder="150000" required>
+        </div>
+        <div>
+          <label class="exp-lbl" for="exp_notes">Catatan (Opsional)</label>
+          <input class="exp-ctrl" type="text" id="exp_notes" name="notes" maxlength="500" placeholder="No. nota / nama teknisi / vendor">
+        </div>
+      </div>
+
+      <div class="exp-form-foot">
+        <span style="font-size:.77rem;color:var(--inc-muted);">Data tersimpan aman di SQLite <code>expenses</code>.</span>
+        <button type="submit" class="inc-btn primary" style="background:linear-gradient(135deg,#dc2626,#ef4444);border:0;">💾 Simpan Pengeluaran</button>
+      </div>
+    </form>
   </section>
 
   <section class="inc-card">
     <div class="inc-card-head">
+      <h2>📊 Ringkasan per Kategori — ${e(periodLabel)}</h2>
+      <span>Total: <b>Rp ${formatNumber(totalExpense)}</b></span>
+    </div>
+    <div class="exp-cat-grid">${catCardsHtml}</div>
+  </section>
+
+  <section class="inc-card">
+    <div class="inc-card-head">
+      <h2>🧾 Daftar Pengeluaran (${formatNumber(periodExpenses.length)})</h2>
+      <div class="inc-nav-pills">
+        <button type="button" class="inc-pill active" data-exp-filter="all">Semua</button>
+        ${expFilterBtns}
+      </div>
+    </div>
+    <div class="inc-table-wrap">
+      <table class="inc-table">
+        <thead>
+          <tr>
+            <th>Tanggal</th>
+            <th>Kategori</th>
+            <th>Keterangan</th>
+            <th style="text-align:right;">Nominal</th>
+            <th style="text-align:right;">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>${expRowsHtml}</tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="exp-modal" id="editExpenseModal" hidden>
+    <div class="exp-modal-backdrop" onclick="closeEditExpenseModal()"></div>
+    <div class="exp-modal-box" role="dialog" aria-modal="true" aria-labelledby="editExpTitle">
+      <div class="exp-modal-hd">
+        <h3 id="editExpTitle">✏️ Edit Pengeluaran</h3>
+        <button type="button" class="exp-modal-close" onclick="closeEditExpenseModal()">×</button>
+      </div>
+      <form method="post" action="?bulan=${filterMonth}&tahun=${filterYear}&tab=pengeluaran" autocomplete="off">
+        <input type="hidden" name="csrf" value="${e(csrfToken)}">
+        <input type="hidden" name="action" value="edit_expense">
+        <input type="hidden" name="filter_bulan" value="${filterMonth}">
+        <input type="hidden" name="filter_tahun" value="${filterYear}">
+        <input type="hidden" name="id" id="edit_exp_id">
+
+        <div class="exp-form-grid" style="grid-template-columns:1fr 1fr;">
+          <div>
+            <label class="exp-lbl" for="edit_exp_date">Tanggal *</label>
+            <input class="exp-ctrl" type="date" id="edit_exp_date" name="exp_date" required>
+          </div>
+          <div>
+            <label class="exp-lbl" for="edit_exp_cat">Kategori *</label>
+            <select class="exp-ctrl" id="edit_exp_cat" name="category" required>${catOptionsHtml}</select>
+          </div>
+          <div style="grid-column:1 / -1;">
+            <label class="exp-lbl" for="edit_exp_title">Keterangan *</label>
+            <input class="exp-ctrl" type="text" id="edit_exp_title" name="title" maxlength="200" required>
+          </div>
+          <div>
+            <label class="exp-lbl" for="edit_exp_amount">Nominal (Rp) *</label>
+            <input class="exp-ctrl" type="number" id="edit_exp_amount" name="amount" min="1" step="1" required>
+          </div>
+          <div>
+            <label class="exp-lbl" for="edit_exp_notes">Catatan</label>
+            <input class="exp-ctrl" type="text" id="edit_exp_notes" name="notes" maxlength="500">
+          </div>
+        </div>
+
+        <div class="exp-form-foot" style="margin-top:16px;">
+          <button type="button" class="inc-btn" onclick="closeEditExpenseModal()">Batal</button>
+          <button type="submit" class="inc-btn primary">💾 Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>`;
+  } else {
+    const combined = [
+      ...filteredRecords,
+      ...periodExpenses.map((exp) => {
+        const cKey = EXPENSE_CATEGORIES[exp.category] ? exp.category : 'lainnya';
+        const cMeta = EXPENSE_CATEGORIES[cKey];
+        return {
+          date: String(exp.exp_date || ''),
+          time: '',
+          amount: Math.max(0, Number(exp.amount || 0)),
+          type: 'Pengeluaran',
+          label: String(exp.title || 'Pengeluaran'),
+          sub_label: `${cMeta.icon} ${cMeta.label}${exp.notes ? ` · ${exp.notes}` : ''}`,
+          seller_margin: 0,
+        };
+      }),
+    ];
+    combined.sort((a, b) => {
+      const cmp = String(b.date).localeCompare(String(a.date));
+      if (cmp !== 0) return cmp;
+      return String(b.time || '').localeCompare(String(a.time || ''));
+    });
+
+    const txRowsHtml = combined.length
+      ? combined
+          .slice(0, 300)
+          .map((rec) => {
+            const isExp = rec.type === 'Pengeluaran';
+            const isVch = rec.type === 'Voucher';
+            const badgeCls = isExp ? 'e' : (isVch ? 'v' : 'b');
+            return `<tr class="tx-row" data-type="${e(rec.type)}">
+              <td style="white-space:nowrap;color:var(--inc-muted);">${e(rec.date)}${rec.time ? ` <small>${e(rec.time)}</small>` : ''}</td>
+              <td><span class="badge-type ${badgeCls}">${e(rec.type)}</span></td>
+              <td>
+                <b>${e(rec.label)}</b>
+                ${rec.sub_label ? `<div style="font-size:.74rem;color:var(--inc-muted);margin-top:2px;">${e(rec.sub_label)}</div>` : ''}
+              </td>
+              <td style="text-align:right;font-weight:800;white-space:nowrap;${isExp ? 'color:#ef4444;' : ''}">
+                ${isExp ? '−' : ''}Rp ${formatNumber(rec.amount)}
+                ${rec.seller_margin > 0 ? `<div style="font-size:.71rem;font-weight:600;color:var(--inc-muted);">Jual Rp ${formatNumber(rec.retail_price)} · Seller Rp ${formatNumber(rec.seller_margin)}</div>` : ''}
+              </td>
+            </tr>`;
+          })
+          .join('')
+      : `<tr><td colspan="4" style="text-align:center;color:var(--inc-muted);padding:24px;">Belum ada data transaksi pada ${e(periodLabel)}.</td></tr>`;
+
+    tabBodyHtml = `
+  <section class="inc-card">
+    <div class="inc-card-head">
       <h2>📈 ${isYearlyMode ? 'Tren Bulanan' : 'Tren Harian'} — ${e(periodLabel)}</h2>
-      <span>Perbandingan Voucher (mikhmon) vs Bulanan (doitwifi)</span>
+      <span>Voucher, Bulanan &amp; Pengeluaran</span>
     </div>
 
     <div class="ratio-bar" aria-label="Proporsi Pendapatan">
@@ -1455,6 +1742,7 @@ async function handleAdminIncome(req, res) {
     <div class="ratio-legend" style="margin-bottom:16px;">
       <span><i class="dot" style="background:#2563eb;"></i>Voucher: <b>${voucherPct}%</b> (Rp ${formatNumber(voucherIncome)})</span>
       <span><i class="dot" style="background:#7c3aed;"></i>Bulanan: <b>${monthlyPct}%</b> (Rp ${formatNumber(monthlyIncome)})</span>
+      <span><i class="dot" style="background:#ef4444;"></i>Pengeluaran: <b>${expensePct}%</b> (Rp ${formatNumber(totalExpense)})</span>
     </div>
 
     <div class="chart-box">
@@ -1464,12 +1752,13 @@ async function handleAdminIncome(req, res) {
 
   <section class="inc-card">
     <div class="inc-card-head" style="flex-wrap:wrap;gap:8px;">
-      <h2>🧾 Riwayat Transaksi (${formatNumber(filteredRecords.length)}${filteredRecords.length > 300 ? ', tampil 300 terbaru' : ''})</h2>
+      <h2>🧾 Riwayat Transaksi (${formatNumber(combined.length)}${combined.length > 300 ? ', tampil 300 terbaru' : ''})</h2>
       <div class="inc-nav-pills" style="align-items:center;">
         <input type="search" id="txSearch" placeholder="🔍 Cari kode / nama..." style="padding:5px 10px;border-radius:8px;border:1px solid var(--th-border,#cbd5e1);background:var(--th-card,#fff);color:var(--th-text,#0f172a);font-size:12.5px;">
-        <button type="button" class="inc-pill active" data-type-filter="all">Semua (${formatNumber(totalCount)})</button>
+        <button type="button" class="inc-pill active" data-type-filter="all">Semua (${formatNumber(combined.length)})</button>
         <button type="button" class="inc-pill" data-type-filter="Voucher">Voucher (${formatNumber(voucherCount)})</button>
         <button type="button" class="inc-pill" data-type-filter="Bulanan">Bulanan (${formatNumber(monthlyCount)})</button>
+        <button type="button" class="inc-pill" data-type-filter="Pengeluaran">Pengeluaran (${formatNumber(periodExpenses.length)})</button>
       </div>
     </div>
     <div class="inc-table-wrap">
@@ -1485,7 +1774,67 @@ async function handleAdminIncome(req, res) {
         <tbody id="txBody">${txRowsHtml}</tbody>
       </table>
     </div>
+  </section>`;
+  }
+
+  const content = `
+<header class="inc-topbar">
+  <h1>${activeTab === 'pengeluaran' ? '💸 Kelola Pengeluaran' : '📊 Laporan Pendapatan'}</h1>
+  <div class="inc-nav-pills">
+    <a href="?bulan=${filterMonth}&tahun=${filterYear}&tab=ringkasan" class="inc-pill${activeTab === 'ringkasan' ? ' active' : ''}">📊 Ringkasan Income</a>
+    <a href="?bulan=${filterMonth}&tahun=${filterYear}&tab=pengeluaran" class="inc-pill exp-btn${activeTab === 'pengeluaran' ? ' active' : ''}">💸 Pengeluaran${periodExpenses.length > 0 ? ` (${periodExpenses.length})` : ''}</a>
+    <a href="/simple/admin/billing" class="inc-pill">📋 Tagihan Bulanan</a>
+    <a href="/simple/invoice?settings=1" class="inc-pill">🎨 Tema Invoice</a>
+  </div>
+</header>
+
+<div class="inc-wrap">
+  ${flash && flash.msg ? `<div class="inc-alert${flash.type === 'success' ? ' success' : ''}" role="alert">${flash.type === 'success' ? '✅' : '⚠️'} ${e(flash.msg)}</div>` : ''}
+  ${mtError ? `<div class="inc-alert" role="alert">⚠️ ${e(mtError)}</div>` : ''}
+  ${expenseError ? `<div class="inc-alert" role="alert">⚠️ ${e(expenseError)}</div>` : ''}
+
+  <form method="get" class="inc-filter-bar">
+    <input type="hidden" name="tab" value="${e(activeTab)}">
+    <div class="inc-month-nav">
+      <a class="inc-btn" href="?bulan=${prevMonth}&tahun=${prevYear}&tab=${e(activeTab)}" title="${isYearlyMode ? 'Tahun Sebelumnya' : 'Bulan Sebelumnya'}">◀</a>
+      <select id="bulan" name="bulan" class="inc-select" onchange="this.form.submit()">${monthOptions}</select>
+      <select id="tahun" name="tahun" class="inc-select" onchange="this.form.submit()">${yearOptions}</select>
+      <a class="inc-btn" href="?bulan=${nextMonth}&tahun=${nextYear}&tab=${e(activeTab)}" title="${isYearlyMode ? 'Tahun Berikutnya' : 'Bulan Berikutnya'}">▶</a>
+    </div>
+    <div class="inc-month-nav">
+      <a class="inc-btn${!isYearlyMode && filterMonth === currentMonth && filterYear === currentYear ? ' primary' : ''}" href="?bulan=${currentMonth}&tahun=${currentYear}&tab=${e(activeTab)}">Bulan Ini</a>
+      <a class="inc-btn${isYearlyMode ? ' primary' : ''}" href="?bulan=0&tahun=${filterYear}&tab=${e(activeTab)}">📅 1 Tahun (${filterYear})</a>
+      <button type="submit" class="inc-btn primary">🔍 Tampilkan</button>
+    </div>
+  </form>
+
+  <section class="inc-stats">
+    <div class="stat-card ${netIncome < 0 ? 'expense' : 'total'}">
+      <div class="stat-top"><span>Pendapatan Bersih</span><span>${netIncome < 0 ? '📉' : '💰'}</span></div>
+      <div class="stat-val">${netIncome < 0 ? '−' : ''}Rp ${formatNumber(Math.abs(netIncome))}</div>
+      <div class="stat-sub">Kotor Rp ${formatNumber(totalIncome)} − Keluar Rp ${formatNumber(totalExpense)}</div>
+    </div>
+
+    <div class="stat-card voucher">
+      <div class="stat-top"><span>Voucher (Net Admin)</span><span>🎟️</span></div>
+      <div class="stat-val">Rp ${formatNumber(voucherIncome)}</div>
+      <div class="stat-sub">${formatNumber(voucherCount)} voucher · ${voucherPct}%${voucherSellerMargin > 0 ? ` · Seller Rp ${formatNumber(voucherSellerMargin)}` : ''}</div>
+    </div>
+
+    <div class="stat-card bulanan">
+      <div class="stat-top"><span>Pendapatan Bulanan</span><span>📅</span></div>
+      <div class="stat-val">Rp ${formatNumber(monthlyIncome)}</div>
+      <div class="stat-sub">${formatNumber(monthlyCount)} pembayaran · ${monthlyPct}% dari kotor</div>
+    </div>
+
+    <a href="?bulan=${filterMonth}&tahun=${filterYear}&tab=pengeluaran" class="stat-card expense" style="text-decoration:none;">
+      <div class="stat-top"><span>Pengeluaran</span><span>💸</span></div>
+      <div class="stat-val">Rp ${formatNumber(totalExpense)}</div>
+      <div class="stat-sub">${formatNumber(periodExpenses.length)} catatan · ${expensePct}% dari kotor</div>
+    </a>
   </section>
+
+  ${tabBodyHtml}
 </div>`;
 
   const extraScripts = `
@@ -1509,7 +1858,14 @@ async function handleAdminIncome(req, res) {
 })();
 </script>`;
 
-  res.html(renderLayout(req, { pageTitle: 'Laporan Pendapatan', pageCss: ['css/income-dashboard.css'], content, extraScripts }));
+  res.html(
+    renderLayout(req, {
+      pageTitle: activeTab === 'pengeluaran' ? 'Kelola Pengeluaran & Income' : 'Laporan Pendapatan',
+      pageCss: ['css/income-dashboard.css'],
+      content,
+      extraScripts,
+    })
+  );
 }
 
 // ==================== 10. BILLING (/simple/admin/billing) ====================

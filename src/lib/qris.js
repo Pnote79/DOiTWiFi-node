@@ -11,12 +11,69 @@ const { formatNumber } = require('./utils');
 
 const UNIQUE_AMOUNT_THRESHOLD = 30000;
 
-function uniqueQrisAmount(base) {
-  const b = Number(base) || 0;
-  if (b < UNIQUE_AMOUNT_THRESHOLD) {
-    return Math.max(1000, b - crypto.randomInt(1, 300));
+const PAY_UNIQUE_DEFAULTS = {
+  pay_unique_enabled: '1',
+  pay_unique_min_amount: '1000',
+  pay_unique_voucher_mode: 'sub',
+  pay_unique_voucher_min: '1',
+  pay_unique_voucher_max: '299',
+  pay_unique_invoice_mode: 'add',
+  pay_unique_invoice_min: '1',
+  pay_unique_invoice_max: '999',
+  pay_unique_other_mode: 'add',
+  pay_unique_other_min: '1',
+  pay_unique_other_max: '999',
+};
+
+function payUniqueNormalizeKind(kind) {
+  const k = String(kind || '').trim().toLowerCase();
+  if (['buy', 'voucher', 'hotspot'].includes(k)) return 'voucher';
+  if (['invoice', 'tagihan', 'member', 'bill'].includes(k)) return 'invoice';
+  return 'other';
+}
+
+function payUniqueLoadSettings() {
+  const out = { ...PAY_UNIQUE_DEFAULTS };
+  for (const [k, def] of Object.entries(PAY_UNIQUE_DEFAULTS)) {
+    const v = store.getSetting(k, null);
+    if (v !== null && v !== undefined && String(v) !== '') out[k] = String(v);
   }
-  return b + crypto.randomInt(1, 1000);
+  return out;
+}
+
+function payUniqueRuleForKind(kind = 'other', cfg = null) {
+  const s = cfg || payUniqueLoadSettings();
+  const cat = payUniqueNormalizeKind(kind);
+  let mode = String(s[`pay_unique_${cat}_mode`] || 'add').trim().toLowerCase();
+  if (!['add', 'sub', 'none'].includes(mode)) mode = 'add';
+
+  let min = Math.max(1, parseInt(s[`pay_unique_${cat}_min`] || '1', 10) || 1);
+  let max = Math.max(1, parseInt(s[`pay_unique_${cat}_max`] || '999', 10) || 999);
+  if (min > max) [min, max] = [max, min];
+
+  const floor = Math.max(100, parseInt(s.pay_unique_min_amount || '1000', 10) || 1000);
+  const enabled = String(s.pay_unique_enabled ?? '1') === '1' && mode !== 'none';
+
+  return { enabled, mode, min, max, floor, kind: cat };
+}
+
+function uniqueQrisAmount(base, kind = 'other', cfg = null) {
+  const b = Math.round(Number(base) || 0);
+  const rule = payUniqueRuleForKind(kind, cfg);
+  if (!rule.enabled || rule.mode === 'none') return b;
+
+  if (rule.mode === 'sub') {
+    const maxDelta = Math.max(0, b - rule.floor);
+    if (maxDelta < 1) return Math.max(rule.floor, b);
+    let low = Math.min(rule.min, maxDelta);
+    let high = Math.min(rule.max, maxDelta);
+    if (low > high) low = high;
+    const delta = low === high ? low : crypto.randomInt(low, high + 1);
+    return Math.max(rule.floor, b - delta);
+  }
+
+  const delta = rule.min === rule.max ? rule.min : crypto.randomInt(rule.min, rule.max + 1);
+  return b + delta;
 }
 
 function calculateCRC16(payload) {
@@ -76,9 +133,22 @@ class PayhookStaticGateway {
     this.merchantName = merchantName;
   }
 
-  generateUniqueTotal(baseAmount) {
+  resolveKind(orderId, kind) {
+    const k = String(kind || '').trim().toLowerCase();
+    if (k && k !== 'auto') return k;
+    const oid = String(orderId || '').trim().toUpperCase();
+    if (oid.startsWith('BUY-')) return 'voucher';
+    if (oid.startsWith('KWH-')) return 'invoice';
+    return 'other';
+  }
+
+  generateUniqueTotal(baseAmount, kind = 'other') {
+    const rule = payUniqueRuleForKind(kind);
+    if (!rule.enabled || rule.mode === 'none') {
+      return Math.round(Number(baseAmount) || 0);
+    }
     for (let attempt = 0; attempt < 2000; attempt++) {
-      const total = uniqueQrisAmount(baseAmount);
+      const total = uniqueQrisAmount(baseAmount, kind);
       if (!store.orderFindPendingByAmount(total)) {
         return total;
       }
@@ -86,24 +156,34 @@ class PayhookStaticGateway {
     throw new Error('Nominal unik sedang penuh. Silakan coba lagi dalam beberapa menit.');
   }
 
-  createQris(orderId, baseAmount, name, ttl = 900) {
+  createQris(orderId, baseAmount, name, ttl = 900, kind = 'auto') {
     if (!this.qrisStaticString) throw new Error('QRIS statis belum dikonfigurasi.');
     if (baseAmount < 1000) throw new Error('Nominal dasar pembayaran tidak valid.');
 
-    const total = this.generateUniqueTotal(baseAmount);
+    const resolvedKind = this.resolveKind(orderId, kind);
+    const rule = payUniqueRuleForKind(resolvedKind);
+    const total = this.generateUniqueTotal(baseAmount, resolvedKind);
     const dynamicQris = makeDynamicQris(this.qrisStaticString, total);
     const qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&margin=10&data=${encodeURIComponent(dynamicQris)}`;
     const expiredAt = new Date(Date.now() + Math.max(60, ttl) * 1000).toISOString();
+    const delta = total - baseAmount;
+    const instructions =
+      delta === 0
+        ? `Scan QRIS ini dan bayar tepat Rp ${formatNumber(total)}.`
+        : `Scan QRIS ini dan bayar tepat Rp ${formatNumber(total)} agar terdeteksi otomatis.`;
 
     return {
       order_id: orderId,
       merchant: this.merchantName,
       base_amount: baseAmount,
       amount: total,
+      unique_delta: delta,
+      unique_mode: rule.mode,
+      kind: resolvedKind,
       qr_string: dynamicQris,
       qr_image: qrImage,
       expired_at: expiredAt,
-      instructions: `Scan QRIS ini dan bayar tepat Rp ${formatNumber(total)} agar terdeteksi otomatis.`,
+      instructions,
     };
   }
 
@@ -137,6 +217,10 @@ function makeGateway(router = null) {
 }
 
 module.exports = {
+  PAY_UNIQUE_DEFAULTS,
+  payUniqueNormalizeKind,
+  payUniqueLoadSettings,
+  payUniqueRuleForKind,
   uniqueQrisAmount,
   calculateCRC16,
   makeDynamicQris,

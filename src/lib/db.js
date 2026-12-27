@@ -171,6 +171,18 @@ class Store {
         router_id     INTEGER NOT NULL DEFAULT 0,
         created_at    DATETIME NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS expenses (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        router_id  INTEGER NOT NULL DEFAULT 0,
+        exp_date   TEXT NOT NULL,
+        category   TEXT NOT NULL DEFAULT 'lainnya',
+        title      TEXT NOT NULL,
+        amount     INTEGER NOT NULL DEFAULT 0,
+        notes      TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at DATETIME NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_expenses_date_router ON expenses(exp_date, router_id);
     `);
 
     // Lightweight column migrations for existing app.sqlite databases
@@ -744,6 +756,132 @@ class Store {
       try { db.exec('ROLLBACK'); } catch {}
       return { ok: false, error: err.message };
     }
+  }
+
+  // ==================== EXPENSES (PENGELUARAN) ====================
+
+  expenseListForMonth(month, year, routerId = 0) {
+    const db = this.app();
+    const prefix = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-%`;
+    if (routerId > 0) {
+      return db
+        .prepare(
+          `SELECT id, router_id, exp_date, category, title, amount, notes, created_by, created_at
+           FROM expenses
+           WHERE exp_date LIKE ? AND (router_id = ? OR router_id = 0)
+           ORDER BY exp_date DESC, id DESC`
+        )
+        .all(prefix, Number(routerId));
+    }
+    return db
+      .prepare(
+        `SELECT id, router_id, exp_date, category, title, amount, notes, created_by, created_at
+         FROM expenses
+         WHERE exp_date LIKE ?
+         ORDER BY exp_date DESC, id DESC`
+      )
+      .all(prefix);
+  }
+
+  expenseListForYear(year, routerId = 0) {
+    const db = this.app();
+    const prefix = `${String(year).padStart(4, '0')}-%`;
+    if (routerId > 0) {
+      return db
+        .prepare(
+          `SELECT id, router_id, exp_date, category, title, amount, notes, created_by, created_at
+           FROM expenses
+           WHERE exp_date LIKE ? AND (router_id = ? OR router_id = 0)
+           ORDER BY exp_date DESC, id DESC`
+        )
+        .all(prefix, Number(routerId));
+    }
+    return db
+      .prepare(
+        `SELECT id, router_id, exp_date, category, title, amount, notes, created_by, created_at
+         FROM expenses
+         WHERE exp_date LIKE ?
+         ORDER BY exp_date DESC, id DESC`
+      )
+      .all(prefix);
+  }
+
+  expenseAvailableYears() {
+    try {
+      const rows = this.app()
+        .prepare('SELECT DISTINCT substr(exp_date, 1, 4) AS y FROM expenses WHERE length(exp_date) >= 4')
+        .all();
+      return rows
+        .map((r) => parseInt(r.y, 10))
+        .filter((y) => Number.isFinite(y) && y >= 2000 && y <= 2100);
+    } catch {
+      return [];
+    }
+  }
+
+  expenseCreate(data) {
+    const allowedCats = new Set(['bw', 'alat', 'teknisi', 'listrik', 'sewa', 'lainnya']);
+    let cat = String(data.category || 'lainnya').trim().toLowerCase();
+    if (!allowedCats.has(cat)) cat = 'lainnya';
+    const rawDate = String(data.exp_date || '').trim();
+    const expDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : nowDateTime().slice(0, 10);
+    const title = String(data.title || '').trim();
+    const amount = Math.max(0, Math.round(Number(data.amount || 0)));
+    const notes = String(data.notes || '').trim();
+    const routerId = Math.max(0, Number(data.router_id || 0));
+    const createdBy = String(data.created_by || 'admin').trim();
+
+    if (!title) throw new Error('Keterangan pengeluaran wajib diisi.');
+    if (amount < 1) throw new Error('Nominal pengeluaran harus lebih dari 0.');
+
+    const info = this.app()
+      .prepare(
+        `INSERT INTO expenses (router_id, exp_date, category, title, amount, notes, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(routerId, expDate, cat, title.slice(0, 200), amount, notes.slice(0, 500), createdBy.slice(0, 80), nowDateTime());
+    return Number(info.lastInsertRowid || 0);
+  }
+
+  expenseUpdate(id, data, routerId = 0) {
+    const eid = Number(id || 0);
+    if (eid <= 0) throw new Error('ID pengeluaran tidak valid.');
+    const allowedCats = new Set(['bw', 'alat', 'teknisi', 'listrik', 'sewa', 'lainnya']);
+    let cat = String(data.category || 'lainnya').trim().toLowerCase();
+    if (!allowedCats.has(cat)) cat = 'lainnya';
+    const rawDate = String(data.exp_date || '').trim();
+    const expDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : nowDateTime().slice(0, 10);
+    const title = String(data.title || '').trim();
+    const amount = Math.max(0, Math.round(Number(data.amount || 0)));
+    const notes = String(data.notes || '').trim();
+
+    if (!title) throw new Error('Keterangan pengeluaran wajib diisi.');
+    if (amount < 1) throw new Error('Nominal pengeluaran harus lebih dari 0.');
+
+    const db = this.app();
+    if (routerId > 0) {
+      const info = db
+        .prepare(
+          `UPDATE expenses SET exp_date = ?, category = ?, title = ?, amount = ?, notes = ?
+           WHERE id = ? AND (router_id = ? OR router_id = 0)`
+        )
+        .run(expDate, cat, title.slice(0, 200), amount, notes.slice(0, 500), eid, Number(routerId));
+      return info.changes > 0;
+    }
+    const info = db
+      .prepare('UPDATE expenses SET exp_date = ?, category = ?, title = ?, amount = ?, notes = ? WHERE id = ?')
+      .run(expDate, cat, title.slice(0, 200), amount, notes.slice(0, 500), eid);
+    return info.changes > 0;
+  }
+
+  expenseDelete(id, routerId = 0) {
+    const eid = Number(id || 0);
+    if (eid <= 0) throw new Error('ID pengeluaran tidak valid.');
+    const db = this.app();
+    if (routerId > 0) {
+      return db.prepare('DELETE FROM expenses WHERE id = ? AND (router_id = ? OR router_id = 0)').run(eid, Number(routerId)).changes > 0;
+    }
+    return db.prepare('DELETE FROM expenses WHERE id = ?').run(eid).changes > 0;
   }
 
   close() {

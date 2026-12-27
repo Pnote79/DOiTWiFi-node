@@ -1350,7 +1350,7 @@ async function handleSellerApi(req, res) {
 
     const orderId = `TOP-${nowDate().replace(/-/g, '').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     try {
-      const qr = gw.createQris(orderId, amount, `Top Up ${user.username}`, 900);
+      const qr = gw.createQris(orderId, amount, `Top Up ${user.username}`, 900, 'topup');
       const order = store.orderCreate({
         order_id: orderId, kind: 'topup', jenis: 'seller_topup',
         client_id: String(user.id), client_name: user.username, nowa: user.phone || '',

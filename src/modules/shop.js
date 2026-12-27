@@ -708,7 +708,7 @@ async function handleShopAction(req, res) {
 
     const orderId = `KWH-${nowDate().replace(/-/g, '').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     try {
-      const qr = gw.createQris(orderId, baseAmount, clientName, 900);
+      const qr = gw.createQris(orderId, baseAmount, clientName, 900, 'invoice');
       const order = store.orderCreate({
         order_id: orderId,
         kind: 'invoice',
@@ -770,7 +770,7 @@ async function handleShopAction(req, res) {
     const orderId = `BUY-${nowDate().replace(/-/g, '').slice(2)}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
     try {
-      const qr = gw.createQris(orderId, baseAmount, clientName, 900);
+      const qr = gw.createQris(orderId, baseAmount, clientName, 900, 'voucher');
       const order = store.orderCreate({
         order_id: orderId,
         kind: 'buy',
