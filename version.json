@@ -1,6 +1,6 @@
 {
-  "version": "2.4.13",
+  "version": "2.4.14",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-27",
-  "changelog": "Percepat updater GitHub (incremental Compare API + unduh paralel 8x) dan dukungan auto-restart setelah update backend"
+  "changelog": "Hapus tombol dan endpoint Restart Server (process.exit) agar server/container tidak mati permanen"
 }

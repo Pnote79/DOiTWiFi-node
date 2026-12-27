@@ -397,22 +397,10 @@ async function handleAdminUpdate(req, res) {
     if (act === 'apply_update') {
       try {
         const result = await applyGitHubUpdate();
-        const autoRestart = Boolean(req.body.auto_restart) && Boolean(result.needs_restart);
-        result.auto_restarting = autoRestart;
-        res.json(result);
-        if (autoRestart) {
-          setTimeout(() => process.exit(0), 700);
-        }
-        return;
+        return res.json(result);
       } catch (err) {
         return res.json({ ok: false, message: err.message }, 500);
       }
-    }
-
-    if (act === 'restart_server') {
-      res.json({ ok: true, message: 'Server sedang restart otomatis...' });
-      setTimeout(() => process.exit(0), 600);
-      return;
     }
 
     return res.json({ ok: false, message: 'Aksi tidak dikenal.' }, 400);
@@ -431,7 +419,6 @@ async function handleAdminUpdate(req, res) {
   </div>
   <div class="pro-actions">
     <button type="button" class="btn btn-sm btn-outline-primary" id="btnCheckNow" onclick="checkNow()">🔍 Cek Update Sekarang</button>
-    <button type="button" class="btn btn-sm btn-outline-warning" id="btnRestartSrv" onclick="restartServer()">🔄 Restart Server</button>
     <button type="button" class="btn btn-sm btn-success" id="btnApplyUpd" onclick="applyUpdate()">⬇️ Pasang Update GitHub</button>
   </div>
 </header>
@@ -552,38 +539,14 @@ function applyUpdate() {
       Swal.fire({
         icon: 'success',
         title: 'Update Berhasil!',
-        text: d.message + ' Klik Restart Server agar perubahan backend Node.js langsung aktif.',
-        showCancelButton: true,
-        confirmButtonColor: '#2563eb',
-        confirmButtonText: '🔄 Restart Server Sekarang',
-        cancelButtonText: 'Muat Ulang Saja'
-      }).then(r => {
-        if (r.isConfirmed) {
-          doRestartServer();
-        } else {
-          location.reload();
-        }
+        text: d.message + (d.needs_restart ? ' Restart container/PM2 dari panel hosting Anda jika ada perubahan backend (src/*.js).' : ''),
+        confirmButtonText: '🔄 Muat Ulang Browser',
+        timer: 4000,
+        timerProgressBar: true
+      }).then(() => {
+        location.reload();
       });
     }).catch(() => Swal.fire('Gagal', 'Koneksi terputus saat mengunduh update.', 'error'));
-  });
-}
-function doRestartServer() {
-  Swal.fire({ title: 'Merestart Server...', text: 'Tunggu beberapa detik hingga container aktif kembali.', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
-  fetch('/simple/admin/update', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'restart_server', csrf: GH_CSRF })
-  }).catch(() => {}).finally(() => {
-    setTimeout(() => location.reload(), 4500);
-  });
-}
-function restartServer() {
-  Swal.fire({
-    title: 'Restart Proses Node.js?',
-    text: 'Proses Node.js akan dimulai ulang agar semua perubahan file src/*.js aktif. Pastikan container/PM2 memiliki auto-restart.',
-    icon: 'warning', showCancelButton: true, confirmButtonColor: '#d97706',
-    confirmButtonText: 'Ya, Restart', cancelButtonText: 'Batal'
-  }).then(r => {
-    if (r.isConfirmed) doRestartServer();
   });
 }
 </script>`;
