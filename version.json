@@ -1,6 +1,6 @@
 {
-  "version": "2.4.11",
+  "version": "2.4.12",
   "codename": "Node Alpine Pro",
   "released_at": "2026-12-27",
-  "changelog": "Pengaturan nilai unik payment gateway (voucher/tagihan/topup QRIS), nominal pas topup manual seller, link Cek Tagihan WA invoice, dan tab Pengeluaran pada admin/income"
+  "changelog": "Tambah tombol Restart Server di halaman Update agar perubahan backend src/*.js (Pengeluaran, Nilai Unik Gateway, Step Topup Seller, WA Invoice) langsung aktif tanpa uptime lama"
 }
