@@ -1,6 +1,6 @@
 {
-  "version": "2.4.14",
+  "version": "2.4.15",
   "codename": "Node Alpine Pro",
-  "released_at": "2026-12-27",
-  "changelog": "Hapus tombol dan endpoint Restart Server (process.exit) agar server/container tidak mati permanen"
+  "released_at": "2026-12-30",
+  "changelog": "Tambahkan server TR-069 Micro-ACS (SQLite3) modular di dalam satu container dengan CRUD Virtual Params & Pengaturan serta deteksi IP otomatis"
 }

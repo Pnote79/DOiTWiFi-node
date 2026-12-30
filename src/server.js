@@ -27,6 +27,7 @@ const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector')
 const { registerSellerRoutes } = require('./modules/seller');
 const { registerCoffeeRoutes } = require('./modules/coffee');
 const { registerBotRoutes, startBotPolling, stopBotPolling, getBotRuntimeStatus } = require('./modules/bot');
+const { startTr069Servers, stopTr069Servers, getTr069Status } = require('./modules/tr069');
 const { startBackupDaemon, stopBackupDaemon } = require('./lib/backupEngine');
 const { startTelegramAutoClean, stopTelegramAutoClean } = require('./lib/telegram');
 
@@ -49,6 +50,7 @@ router.all('/health', (req, res) => {
     uptime_s: Math.floor(process.uptime()),
     rss_mb: Number((mem.rss / 1048576).toFixed(1)),
     bot: getBotRuntimeStatus(),
+    tr069: getTr069Status(),
     time: nowIsoWib(),
   });
 });
@@ -91,6 +93,7 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`[DOiTWiFi-Node v${APP_VERSION}] listening on http://${HOST}:${PORT}`);
   startBotPolling();
+  startTr069Servers();
   if (process.env.INFO_SERVER !== 'true') startBackupDaemon(); // instance info: backup dijalankan hanya oleh server utama
   startTelegramAutoClean();
 });
@@ -98,6 +101,7 @@ server.listen(PORT, HOST, () => {
 function shutdown(sig) {
   console.log(`[DOiTWiFi-Node] received ${sig}, shutting down...`);
   stopBotPolling();
+  stopTr069Servers();
   stopBackupDaemon();
   stopTelegramAutoClean();
   clearInterval(sweepTimer);
