@@ -1,6 +1,6 @@
 {
-  "version": "2.4.15",
+  "version": "2.4.16",
   "codename": "Node Alpine Pro",
-  "released_at": "2026-12-30",
-  "changelog": "Tambahkan server TR-069 Micro-ACS (SQLite3) modular di dalam satu container dengan CRUD Virtual Params & Pengaturan serta deteksi IP otomatis"
+  "released_at": "2027-01-02",
+  "changelog": "Tambahkan fitur RadiusSqlite3 (Auth/Acct/CoA server SQLite3) dan WA Gateway (multi-provider, template, auto-reply, webhook, log)"
 }
