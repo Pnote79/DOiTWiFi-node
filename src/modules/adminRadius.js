@@ -711,8 +711,8 @@ async function handleRadiusApi(req, res) {
 }
 
 function registerAdminRadiusRoutes(router) {
-  router.get('/simple/admin/radius', handleRadiusPage);
-  router.post('/simple/admin/radius/api', handleRadiusApi);
+  router.all('/simple/admin/radius', handleRadiusPage);
+  router.all('/simple/admin/radius/api', handleRadiusApi);
 }
 
 module.exports = { registerAdminRadiusRoutes };

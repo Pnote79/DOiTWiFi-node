@@ -545,10 +545,10 @@ async function handleWaWebhook(req, res) {
 }
 
 function registerAdminWaGatewayRoutes(router) {
-  router.get('/simple/admin/wa-gateway', handleWaGatewayPage);
-  router.post('/simple/admin/wa-gateway/api', handleWaGatewayApi);
+  router.all('/simple/admin/wa-gateway', handleWaGatewayPage);
+  router.all('/simple/admin/wa-gateway/api', handleWaGatewayApi);
   router.all('/api/wa/send', handlePublicWaSendApi);
-  router.post('/api/wa/webhook', handleWaWebhook);
+  router.all('/api/wa/webhook', handleWaWebhook);
 }
 
 module.exports = { registerAdminWaGatewayRoutes };
