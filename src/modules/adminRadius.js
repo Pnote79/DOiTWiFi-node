@@ -377,6 +377,22 @@ async function handleRadiusPage(req, res) {
           </div>
 
           <div class="col-lg-6">
+            <div class="panel mb-3">
+              <div class="panel-head"><span>📥 Import dari Database RADIUS Lama (.db / .sqlite)</span></div>
+              <div class="panel-body">
+                <form id="formRadImport" enctype="multipart/form-data" class="row align-items-end">
+                  <div class="col-8 form-group mb-1">
+                    <label class="small">Pilih file <code>radius.db</code> / <code>radius.sqlite</code></label>
+                    <input type="file" name="dbfile" accept=".db,.sqlite,.sqlite3" class="form-control-file form-control-sm" required>
+                  </div>
+                  <div class="col-4 form-group mb-1">
+                    <button type="submit" class="btn btn-info btn-sm btn-block">📥 Import</button>
+                  </div>
+                </form>
+                <small class="text-muted">Mendukung tabel standar FreeRADIUS maupun database KWHotspot RADIUS.</small>
+              </div>
+            </div>
+
             <div class="panel">
               <div class="panel-head d-flex justify-content-between align-items-center">
                 <span>📜 Log Login Terakhir</span>
@@ -445,6 +461,20 @@ bindRadForm('formRadUser', 'save_user');
 bindRadForm('formRadGroup', 'save_group');
 bindRadForm('formRadNas', 'save_nas');
 bindRadForm('formApplyMt', 'apply_mikrotik');
+
+document.getElementById('formRadImport')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  fd.append('csrf', RAD_CSRF);
+  const res = await fetch('/simple/admin/radius/import', { method: 'POST', body: fd });
+  const d = await res.json();
+  if (d && d.ok) {
+    Swal.fire({ icon: 'success', title: 'Import Berhasil', text: d.msg, timer: 1800, showConfirmButton: false })
+      .then(() => location.reload());
+  } else {
+    Swal.fire('Gagal', (d && d.msg) || 'Gagal import database', 'error');
+  }
+});
 </script>`;
 
   res.html(renderLayout(req, {
@@ -662,9 +692,30 @@ async function handleRadiusApi(req, res) {
   }
 }
 
+async function handleRadiusImport(req, res) {
+  if (!requireAdmin(req, res)) return;
+  if (!req.verifyCsrf('csrf_radius', req.body?.csrf)) {
+    return res.json({ ok: false, msg: 'CSRF token tidak valid.' }, 403);
+  }
+  const file = req.files?.dbfile;
+  if (!file || !file.buffer) {
+    return res.json({ ok: false, msg: 'File database tidak ditemukan.' }, 400);
+  }
+  try {
+    const r = radius.importFromSqliteBuffer(file.buffer);
+    return res.json({
+      ok: true,
+      msg: `Import selesai: +${r.stats.users} user, +${r.stats.groups} paket, +${r.stats.nas} NAS.`,
+    });
+  } catch (err) {
+    return res.json({ ok: false, msg: err.message || 'Gagal membaca file SQLite.' }, 400);
+  }
+}
+
 function registerAdminRadiusRoutes(router) {
   router.all('/simple/admin/radius', handleRadiusPage);
   router.all('/simple/admin/radius/api', handleRadiusApi);
+  router.all('/simple/admin/radius/import', handleRadiusImport);
 }
 
 module.exports = { registerAdminRadiusRoutes };

@@ -745,6 +745,150 @@ function sendDisconnectRequest({ nasIp, port = 3799, secret, username, sessionId
   });
 }
 
+/**
+ * Import data from an existing SQLite3 RADIUS database buffer (.db / .sqlite).
+ * Supports both standard FreeRADIUS schema (radcheck, radgroupreply, radusergroup, nas, radacct)
+ * and custom KWHotspot RADIUS tables (users/vouchers, profiles/packages).
+ */
+function importFromSqliteBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 100 || buf.subarray(0, 16).toString('utf8') !== 'SQLite format 3\0') {
+    throw new Error('File bukan database SQLite3 yang valid.');
+  }
+  const tmpPath = path.join(path.dirname(RADIUS_DB_PATH), `.import-rad-${crypto.randomBytes(6).toString('hex')}.sqlite`);
+  fs.writeFileSync(tmpPath, buf);
+
+  let src = null;
+  const stats = { users: 0, groups: 0, nas: 0, sessions: 0 };
+  try {
+    src = new DatabaseSync(tmpPath, { open: true });
+    const tables = src
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+      .all()
+      .map((r) => r.name);
+    const has = (t) => tables.includes(t);
+    const dst = db();
+
+    // 1. Standard FreeRADIUS tables
+    if (has('nas')) {
+      const rows = src.prepare('SELECT * FROM nas').all();
+      const ins = dst.prepare(
+        'INSERT INTO nas (router_id, nasname, shortname, type, ports, secret, description, is_active) VALUES (0, ?, ?, ?, ?, ?, ?, 1)'
+      );
+      for (const r of rows) {
+        const ip = String(r.nasname || r.ip || r.host || '').trim();
+        if (!ip) continue;
+        const exists = dst.prepare('SELECT id FROM nas WHERE nasname = ? LIMIT 1').get(ip);
+        if (!exists) {
+          ins.run(ip, String(r.shortname || ip), String(r.type || 'mikrotik'), Number(r.ports || 3799), String(r.secret || 'testing123'), String(r.description || ''));
+          stats.nas++;
+        }
+      }
+    }
+
+    if (has('radgroupreply')) {
+      const rows = src.prepare('SELECT * FROM radgroupreply').all();
+      const ins = dst.prepare('INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES (?, ?, ?, ?)');
+      for (const r of rows) {
+        if (!r.groupname || !r.attribute) continue;
+        const exists = dst.prepare('SELECT id FROM radgroupreply WHERE groupname=? AND attribute=? LIMIT 1').get(r.groupname, r.attribute);
+        if (!exists) {
+          ins.run(String(r.groupname), String(r.attribute), String(r.op || ':='), String(r.value ?? ''));
+          stats.groups++;
+        }
+      }
+    }
+
+    if (has('radgroupcheck')) {
+      const rows = src.prepare('SELECT * FROM radgroupcheck').all();
+      const ins = dst.prepare('INSERT INTO radgroupcheck (groupname, attribute, op, value) VALUES (?, ?, ?, ?)');
+      for (const r of rows) {
+        if (!r.groupname || !r.attribute) continue;
+        const exists = dst.prepare('SELECT id FROM radgroupcheck WHERE groupname=? AND attribute=? LIMIT 1').get(r.groupname, r.attribute);
+        if (!exists) ins.run(String(r.groupname), String(r.attribute), String(r.op || ':='), String(r.value ?? ''));
+      }
+    }
+
+    if (has('radcheck')) {
+      const rows = src.prepare('SELECT * FROM radcheck').all();
+      const ins = dst.prepare('INSERT INTO radcheck (username, attribute, op, value, is_active, expired_at) VALUES (?, ?, ?, ?, ?, ?)');
+      for (const r of rows) {
+        if (!r.username || !r.attribute) continue;
+        const exists = dst.prepare('SELECT id FROM radcheck WHERE username=? AND attribute=? LIMIT 1').get(r.username, r.attribute);
+        if (!exists) {
+          ins.run(String(r.username), String(r.attribute), String(r.op || ':='), String(r.value ?? ''), Number(r.is_active ?? 1), String(r.expired_at || ''));
+          stats.users++;
+        }
+      }
+    }
+
+    if (has('radreply')) {
+      const rows = src.prepare('SELECT * FROM radreply').all();
+      const ins = dst.prepare('INSERT INTO radreply (username, attribute, op, value) VALUES (?, ?, ?, ?)');
+      for (const r of rows) {
+        if (!r.username || !r.attribute) continue;
+        const exists = dst.prepare('SELECT id FROM radreply WHERE username=? AND attribute=? LIMIT 1').get(r.username, r.attribute);
+        if (!exists) ins.run(String(r.username), String(r.attribute), String(r.op || ':='), String(r.value ?? ''));
+      }
+    }
+
+    if (has('radusergroup')) {
+      const rows = src.prepare('SELECT * FROM radusergroup').all();
+      const ins = dst.prepare('INSERT INTO radusergroup (username, groupname, priority) VALUES (?, ?, ?)');
+      for (const r of rows) {
+        if (!r.username || !r.groupname) continue;
+        const exists = dst.prepare('SELECT id FROM radusergroup WHERE username=? AND groupname=? LIMIT 1').get(r.username, r.groupname);
+        if (!exists) ins.run(String(r.username), String(r.groupname), Number(r.priority || 1));
+      }
+    }
+
+    // 2. Custom KWHotspot RADIUS tables fallback (profiles/packages & users/vouchers)
+    for (const pTable of ['profiles', 'packages', 'rad_profiles']) {
+      if (!has(pTable)) continue;
+      const rows = src.prepare(`SELECT * FROM "${pTable}"`).all();
+      for (const r of rows) {
+        const gname = String(r.name || r.groupname || r.profile_name || '').trim();
+        if (!gname) continue;
+        const exists = dst.prepare('SELECT id FROM radgroupreply WHERE groupname=? LIMIT 1').get(gname);
+        if (!exists) {
+          const rate = String(r.rate_limit || r.mikrotik_rate_limit || '').trim();
+          const pool = String(r.framed_pool || r.pool || '').trim();
+          const sim = Number(r.shared_users || r.shared || r.simultaneous_use || 0);
+          if (rate) dst.prepare("INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES (?, 'Mikrotik-Rate-Limit', ':=', ?)").run(gname, rate);
+          if (pool) dst.prepare("INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES (?, 'Framed-Pool', ':=', ?)").run(gname, pool);
+          if (!rate && !pool) dst.prepare("INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES (?, 'Acct-Interim-Interval', ':=', '300')").run(gname);
+          if (sim > 0) dst.prepare("INSERT INTO radgroupcheck (groupname, attribute, op, value) VALUES (?, 'Simultaneous-Use', ':=', ?)").run(gname, String(sim));
+          stats.groups++;
+        }
+      }
+    }
+
+    for (const uTable of ['users', 'vouchers', 'rad_users']) {
+      if (!has(uTable)) continue;
+      const rows = src.prepare(`SELECT * FROM "${uTable}"`).all();
+      for (const r of rows) {
+        const uname = String(r.username || r.code || '').trim();
+        const pass = String(r.password || r.pass || uname).trim();
+        if (!uname) continue;
+        const exists = dst.prepare("SELECT id FROM radcheck WHERE username=? AND attribute='Cleartext-Password' LIMIT 1").get(uname);
+        if (!exists) {
+          const active = String(r.status || '').toLowerCase() === 'expired' || Number(r.is_active ?? 1) === 0 ? 0 : 1;
+          dst.prepare("INSERT INTO radcheck (username, attribute, op, value, is_active) VALUES (?, 'Cleartext-Password', ':=', ?, ?)").run(uname, pass, active);
+          const grp = String(r.profile || r.groupname || r.paket || '').trim();
+          if (grp) dst.prepare('INSERT INTO radusergroup (username, groupname, priority) VALUES (?, ?, 1)').run(uname, grp);
+          const rate = String(r.rate_limit || '').trim();
+          if (rate) dst.prepare("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Mikrotik-Rate-Limit', ':=', ?)").run(uname, rate);
+          stats.users++;
+        }
+      }
+    }
+
+    return { ok: true, tables, stats };
+  } finally {
+    if (src) try { src.close(); } catch {}
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+  }
+}
+
 module.exports = {
   RADIUS_DB_PATH,
   db,
@@ -754,4 +898,5 @@ module.exports = {
   restartRadiusServers,
   getRadiusStatus,
   sendDisconnectRequest,
+  importFromSqliteBuffer,
 };
