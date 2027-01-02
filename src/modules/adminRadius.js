@@ -486,7 +486,7 @@ document.getElementById('formRadImport')?.addEventListener('submit', async (ev) 
 
 async function handleRadiusApi(req, res) {
   if (!requireAdmin(req, res)) return;
-  if (!req.verifyCsrf('csrf_radius', req.body.csrf)) {
+  if (!req.verifyCsrf(req.body?.csrf, 'csrf_radius')) {
     return res.json({ ok: false, msg: 'CSRF token tidak valid.' }, 403);
   }
 
@@ -694,7 +694,7 @@ async function handleRadiusApi(req, res) {
 
 async function handleRadiusImport(req, res) {
   if (!requireAdmin(req, res)) return;
-  if (!req.verifyCsrf('csrf_radius', req.body?.csrf)) {
+  if (!req.verifyCsrf(req.body?.csrf, 'csrf_radius')) {
     return res.json({ ok: false, msg: 'CSRF token tidak valid.' }, 403);
   }
   const file = req.files?.dbfile;

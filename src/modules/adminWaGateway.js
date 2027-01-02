@@ -398,7 +398,7 @@ document.getElementById('formWaAutoReply')?.addEventListener('submit', async (ev
 
 async function handleWaGatewayApi(req, res) {
   if (!requireAdmin(req, res)) return;
-  if (!req.verifyCsrf('csrf_wa_gw', req.body.csrf)) {
+  if (!req.verifyCsrf(req.body?.csrf, 'csrf_wa_gw')) {
     return res.json({ ok: false, msg: 'CSRF token tidak valid.' }, 403);
   }
 
