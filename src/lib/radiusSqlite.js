@@ -60,6 +60,7 @@ const ATTR_ACCT_INPUT_GIGAWORDS = 52;
 const ATTR_ACCT_OUTPUT_GIGAWORDS = 53;
 const ATTR_CHAP_CHALLENGE = 60;
 const ATTR_NAS_PORT_TYPE = 61;
+const ATTR_MESSAGE_AUTHENTICATOR = 80;
 const ATTR_NAS_PORT_ID = 87;
 
 // MikroTik Vendor ID & Attributes
@@ -367,15 +368,28 @@ function encodeNamedAttribute(name, value) {
 }
 
 function buildResponsePacket(code, identifier, reqAuthenticator, secret, attrBuffers = []) {
-  const attrsBuf = Buffer.concat(attrBuffers.filter((b) => b && b.length > 0));
-  const length = 20 + attrsBuf.length;
+  const secBuf = Buffer.from(String(secret || ''), 'utf8');
+  const validAttrs = attrBuffers.filter((b) => b && b.length > 0);
+  const attrsBuf = Buffer.concat(validAttrs);
+  // Include Message-Authenticator (Type 80, Len 18, 16-byte HMAC-MD5) for RouterOS 7.20+ (BlastRADIUS)
+  const includeMsgAuth = code === CODE_ACCESS_ACCEPT || code === CODE_ACCESS_REJECT;
+  const msgAuthLen = includeMsgAuth ? 18 : 0;
+  const length = 20 + attrsBuf.length + msgAuthLen;
   const pkt = Buffer.alloc(length);
   pkt[0] = code & 0xff;
   pkt[1] = identifier & 0xff;
   pkt.writeUInt16BE(length, 2);
   reqAuthenticator.copy(pkt, 4, 0, 16);
   attrsBuf.copy(pkt, 20);
-  const respAuth = md5(Buffer.concat([pkt, Buffer.from(String(secret || ''), 'utf8')]));
+  if (includeMsgAuth) {
+    const maOffset = 20 + attrsBuf.length;
+    pkt[maOffset] = ATTR_MESSAGE_AUTHENTICATOR;
+    pkt[maOffset + 1] = 18;
+    // Value is 16 zero bytes during HMAC-MD5 calculation with Request Authenticator in header
+    const hmac = crypto.createHmac('md5', secBuf).update(pkt).digest();
+    hmac.copy(pkt, maOffset + 2, 0, 16);
+  }
+  const respAuth = md5(Buffer.concat([pkt, secBuf]));
   respAuth.copy(pkt, 4, 0, 16);
   return pkt;
 }

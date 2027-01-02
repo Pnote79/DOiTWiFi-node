@@ -5,6 +5,7 @@
  * Backed by RadiusSqlite3 (storage/radius.sqlite).
  */
 
+const os = require('node:os');
 const store = require('../lib/db');
 const radius = require('../lib/radiusSqlite');
 const RouterOSAPI = require('../lib/routeros');
@@ -69,7 +70,19 @@ async function handleRadiusPage(req, res) {
     .prepare('SELECT * FROM radpostauth ORDER BY id DESC LIMIT 60')
     .all();
 
-  const hostIp = String(req.headers.host || '127.0.0.1').split(':')[0];
+  let hostIp = String(req.headers.host || '127.0.0.1').split(':')[0];
+  try {
+    const ifaces = os.networkInterfaces();
+    for (const list of Object.values(ifaces)) {
+      for (const iface of list || []) {
+        if (iface.family === 'IPv4' && !iface.internal) {
+          hostIp = iface.address;
+          break;
+        }
+      }
+      if (hostIp !== String(req.headers.host || '').split(':')[0]) break;
+    }
+  } catch {}
   const defaultNasSecret = nasList[0]?.secret || 'doitwifi123';
 
   const content = `
@@ -630,6 +643,12 @@ async function handleRadiusApi(req, res) {
       const radIp = String(req.body.radius_ip || '').trim();
       const secret = String(req.body.secret || 'doitwifi123').trim();
       const status = radius.getRadiusStatus();
+      // Ensure NAS entry exists for Docker bridge / router IP with matching secret
+      for (const nasIp of ['172.17.0.1', router.host, '0.0.0.0']) {
+        const ex = d.prepare('SELECT id FROM nas WHERE nasname = ? LIMIT 1').get(nasIp);
+        if (ex) d.prepare('UPDATE nas SET secret = ?, is_active = 1 WHERE id = ?').run(secret, ex.id);
+        else d.prepare('INSERT INTO nas (nasname, shortname, type, ports, secret, is_active) VALUES (?, ?, ?, 3799, ?, 1)').run(nasIp, nasIp, 'mikrotik', secret);
+      }
       const api = new RouterOSAPI({ timeout: 8000 });
       const ok = await api.connect(router.host, router.username, router.password, router.port || 8728);
       if (!ok) return res.json({ ok: false, msg: `Gagal konek ke MikroTik: ${api.errorStr}` }, 500);
