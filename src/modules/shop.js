@@ -891,6 +891,24 @@ async function handleShopAction(req, res) {
       router
     ).catch(() => {});
 
+    try {
+      require('../lib/waGateway')
+        .waNotifyEvent(
+          'agenda_new',
+          {
+            tiket: ticket.ticket_no,
+            nama: customerName,
+            wa: phone,
+            alamat: address || '-',
+            paket: packageName || '-',
+            ket: description || '-',
+          },
+          '',
+          router
+        )
+        .catch(() => {});
+    } catch {}
+
     return res.json({ ok: true, ticket_no: ticket.ticket_no, data: ticket });
   }
 

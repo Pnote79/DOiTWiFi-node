@@ -128,6 +128,7 @@ module.exports = function renderLayout(req, {
                     <a class="nav-link" href="/simple/admin/pppoe">PPPoE Secrets</a>
                     <a class="nav-link" href="/simple/admin/static">Static / AP</a>
                     <a class="nav-link" href="/simple/admin/acs">ACS Management</a>
+                    <a class="nav-link" href="/simple/admin/radius">🔐 RadiusSqlite3</a>
                 </div>
             </li>
             <li class="nav-item">
@@ -146,6 +147,7 @@ module.exports = function renderLayout(req, {
                 </a>
                 <div class="collapse" id="settingSub">
                     <a class="nav-link" href="/simple/admin/settings">Pengaturan Umum</a>
+                    <a class="nav-link" href="/simple/admin/wa-gateway">💬 WA Gateway</a>
                     ${isSuperAdmin ? '<a class="nav-link" href="/simple/admin/routers">Router &amp; Admin</a>' : ''}
                     <a class="nav-link" href="/simple/admin/media">Media &amp; Banner</a>
                     ${isSuperAdmin ? '<a class="nav-link" href="/simple/admin/backup">Backup &amp; Restore</a>' : ''}

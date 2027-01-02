@@ -431,6 +431,7 @@ function snapshotSqliteBinary(dbPath) {
     if (base === 'app.sqlite') db = store.app();
     else if (base === 'order.sqlite') db = store.orders();
     else if (base === 'mikrotik.sqlite') db = mtBackupDb();
+    else if (base === 'radius.sqlite') db = require('./radiusSqlite').db();
     else {
       opened = new DatabaseSync(dbPath);
       db = opened;

@@ -27,6 +27,10 @@ const { registerHotspotConnectorRoutes } = require('./modules/hotspotConnector')
 const { registerSellerRoutes } = require('./modules/seller');
 const { registerCoffeeRoutes } = require('./modules/coffee');
 const { registerBotRoutes, startBotPolling, stopBotPolling, getBotRuntimeStatus } = require('./modules/bot');
+const { registerAdminRadiusRoutes } = require('./modules/adminRadius');
+const { registerAdminWaGatewayRoutes } = require('./modules/adminWaGateway');
+const { startRadiusServers, stopRadiusServers, closeDb: closeRadiusDb, getRadiusStatus } = require('./lib/radiusSqlite');
+const { getWaStatus } = require('./lib/waGateway');
 const { startTr069Servers, stopTr069Servers, getTr069Status } = require('./modules/tr069');
 const { startBackupDaemon, stopBackupDaemon } = require('./lib/backupEngine');
 const { startTelegramAutoClean, stopTelegramAutoClean } = require('./lib/telegram');
@@ -51,6 +55,8 @@ router.all('/health', (req, res) => {
     rss_mb: Number((mem.rss / 1048576).toFixed(1)),
     bot: getBotRuntimeStatus(),
     tr069: getTr069Status(),
+    radius: getRadiusStatus(),
+    wa_gateway: getWaStatus(),
     time: nowIsoWib(),
   });
 });
@@ -73,6 +79,8 @@ registerHotspotConnectorRoutes(router);
 registerSellerRoutes(router);
 registerCoffeeRoutes(router);
 registerBotRoutes(router);
+registerAdminRadiusRoutes(router);
+registerAdminWaGatewayRoutes(router);
 
 // Periodic 5-minute sweep for expired pending orders
 const sweepTimer = setInterval(() => {
@@ -94,6 +102,7 @@ server.listen(PORT, HOST, () => {
   console.log(`[DOiTWiFi-Node v${APP_VERSION}] listening on http://${HOST}:${PORT}`);
   startBotPolling();
   startTr069Servers();
+  startRadiusServers();
   if (process.env.INFO_SERVER !== 'true') startBackupDaemon(); // instance info: backup dijalankan hanya oleh server utama
   startTelegramAutoClean();
 });
@@ -102,10 +111,12 @@ function shutdown(sig) {
   console.log(`[DOiTWiFi-Node] received ${sig}, shutting down...`);
   stopBotPolling();
   stopTr069Servers();
+  stopRadiusServers();
   stopBackupDaemon();
   stopTelegramAutoClean();
   clearInterval(sweepTimer);
   server.close(() => {
+    closeRadiusDb();
     store.close();
     process.exit(0);
   });

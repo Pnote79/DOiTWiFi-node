@@ -168,6 +168,23 @@ async function syncTelegramAfterDecision(ticket, decision, { actor, balanceAfter
         `Silakan hubungi Admin untuk informasi lebih lanjut.`;
     await tgSendMessage(sellerText, { chat_id: sellerChatId }, activeRouter).catch(() => {});
   }
+
+  if (isAcc && seller && seller.phone) {
+    try {
+      require('./waGateway')
+        .waNotifyEvent(
+          'deposit_paid',
+          {
+            nama: seller.username || ticket.customer_name || 'Seller',
+            nominal: formatNumber(ticket.package_amount),
+            saldo: formatNumber(balanceAfter ?? seller.balance ?? 0),
+          },
+          seller.phone,
+          activeRouter
+        )
+        .catch(() => {});
+    } catch {}
+  }
 }
 
 async function approveDepositTicket(ticketId, { actor = 'Admin Dashboard', router = null, notifyAdminFallback = false } = {}) {
