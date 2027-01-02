@@ -144,7 +144,13 @@ async function handleRadiusPage(req, res) {
       <!-- TAB 1: USER HOTSPOT & PPPOE -->
       <div class="tab-pane fade show active" id="tab-users">
         <div class="panel mb-3">
-          <div class="panel-head"><span>➕ Tambah User Hotspot / PPPoE</span></div>
+          <div class="panel-head d-flex flex-wrap justify-content-between align-items-center" style="gap:6px;">
+            <span>➕ Tambah User Hotspot / PPPoE</span>
+            <div class="d-flex flex-wrap" style="gap:6px;">
+              <button type="button" class="btn btn-xs btn-info" onclick="radAction('import_mt_hotspot')">📥 Import Hotspot MikroTik</button>
+              <button type="button" class="btn btn-xs btn-outline-info" onclick="radAction('import_mt_pppoe')">📥 Import PPPoE MikroTik</button>
+            </div>
+          </div>
           <div class="panel-body">
             <form id="formRadUser" class="row align-items-end">
               <div class="col-md-2 form-group mb-2">
@@ -353,7 +359,7 @@ async function handleRadiusPage(req, res) {
                     <button type="submit" class="btn btn-primary btn-sm btn-block">⚡ Pasang</button>
                   </div>
                 </form>
-                <small class="text-muted d-block mb-2">Atau copy-paste ke Terminal MikroTik:</small>
+                <small class="text-muted d-block mb-2">Mode MikroTik: <b>Local dulu → jika tidak ada baru ke RADIUS</b> (default <code>use-radius=yes</code>). Copy-paste Terminal:</small>
 <pre class="p-2 rounded bg-dark text-light mb-0" style="font-size:11.5px;">/radius add service=hotspot,ppp address=${e(hostIp)} secret="${e(defaultNasSecret)}" authentication-port=${status.authPort} accounting-port=${status.acctPort}
 /radius incoming set accept=yes port=3799
 /ppp aaa set use-radius=yes accounting=yes interim-update=5m
@@ -635,6 +641,77 @@ async function handleRadiusApi(req, res) {
     if (action === 'delete_nas') {
       d.prepare('DELETE FROM nas WHERE id = ?').run(Number(req.body.id || 0));
       return res.json({ ok: true, msg: 'NAS dihapus.' });
+    }
+
+    if (action === 'import_mt_hotspot') {
+      const router = store.resolveActiveRouter(req);
+      if (!router?.host) return res.json({ ok: false, msg: 'MikroTik aktif belum dikonfigurasi.' }, 400);
+      const api = new RouterOSAPI({ timeout: 12000 });
+      const ok = await api.connect(router.host, router.username, router.password, router.port || 8728);
+      if (!ok) return res.json({ ok: false, msg: `Gagal konek ke MikroTik: ${api.errorStr}` }, 500);
+
+      const profs = await api.comm('/ip/hotspot/user/profile/print');
+      let grpCount = 0;
+      for (const p of profs) {
+        const gname = String(p.name || '').trim();
+        if (!gname) continue;
+        const ex = d.prepare('SELECT id FROM radgroupreply WHERE groupname = ? LIMIT 1').get(gname);
+        if (!ex) {
+          const rate = String(p['rate-limit'] || '').trim();
+          const shared = Number(p['shared-users'] || 0);
+          if (rate) d.prepare("INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES (?, 'Mikrotik-Rate-Limit', ':=', ?)").run(gname, rate);
+          else d.prepare("INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES (?, 'Acct-Interim-Interval', ':=', '300')").run(gname);
+          if (shared > 0) d.prepare("INSERT INTO radgroupcheck (groupname, attribute, op, value) VALUES (?, 'Simultaneous-Use', ':=', ?)").run(gname, String(shared));
+          grpCount++;
+        }
+      }
+
+      const users = await api.comm('/ip/hotspot/user/print');
+      let usrCount = 0;
+      for (const u of users) {
+        const uname = String(u.name || '').trim();
+        if (!uname || uname === 'default-trial') continue;
+        const pass = String(u.password || uname).trim();
+        const active = u.disabled === 'true' ? 0 : 1;
+        const ex = d.prepare("SELECT id FROM radcheck WHERE username = ? AND attribute = 'Cleartext-Password' LIMIT 1").get(uname);
+        if (!ex) {
+          d.prepare("INSERT INTO radcheck (username, attribute, op, value, is_active) VALUES (?, 'Cleartext-Password', ':=', ?, ?)").run(uname, pass, active);
+          const grp = String(u.profile || '').trim();
+          if (grp) d.prepare('INSERT INTO radusergroup (username, groupname, priority) VALUES (?, ?, 1)').run(uname, grp);
+          d.prepare("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Service-Type', ':=', '1')").run(uname);
+          usrCount++;
+        }
+      }
+      return res.json({ ok: true, msg: `Berhasil import ${usrCount} user Hotspot & ${grpCount} profil dari MikroTik.` });
+    }
+
+    if (action === 'import_mt_pppoe') {
+      const router = store.resolveActiveRouter(req);
+      if (!router?.host) return res.json({ ok: false, msg: 'MikroTik aktif belum dikonfigurasi.' }, 400);
+      const api = new RouterOSAPI({ timeout: 12000 });
+      const ok = await api.connect(router.host, router.username, router.password, router.port || 8728);
+      if (!ok) return res.json({ ok: false, msg: `Gagal konek ke MikroTik: ${api.errorStr}` }, 500);
+
+      const secrets = await api.comm('/ppp/secret/print');
+      let usrCount = 0;
+      for (const s of secrets) {
+        const uname = String(s.name || '').trim();
+        if (!uname) continue;
+        const pass = String(s.password || uname).trim();
+        const active = s.disabled === 'true' ? 0 : 1;
+        const ex = d.prepare("SELECT id FROM radcheck WHERE username = ? AND attribute = 'Cleartext-Password' LIMIT 1").get(uname);
+        if (!ex) {
+          d.prepare("INSERT INTO radcheck (username, attribute, op, value, is_active) VALUES (?, 'Cleartext-Password', ':=', ?, ?)").run(uname, pass, active);
+          const grp = String(s.profile || '').trim();
+          if (grp) d.prepare('INSERT INTO radusergroup (username, groupname, priority) VALUES (?, ?, 1)').run(uname, grp);
+          d.prepare("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Service-Type', ':=', '2')").run(uname);
+          if (s['remote-address']) {
+            d.prepare("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Framed-IP-Address', ':=', ?)").run(uname, String(s['remote-address']));
+          }
+          usrCount++;
+        }
+      }
+      return res.json({ ok: true, msg: `Berhasil import ${usrCount} user PPPoE dari MikroTik.` });
     }
 
     if (action === 'apply_mikrotik') {
